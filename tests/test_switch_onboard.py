@@ -90,19 +90,34 @@ class Switch(Base):
         for payload in ({'tool_name': 'Skill', 'tool_input': {'skill': 'credveil', 'args': 'status'}},
                         {'tool_name': 'Skill', 'tool_input': {'skill': 'plugin:credveil'}},
                         {'tool_name': 'Bash', 'tool_input': {'command': 'credveil run fw1 -c "get system status"'}},
-                        {'tool_name': 'PowerShell', 'tool_input': {'command': 'python "C:/x/credveil.py" mask a.conf'}}):
+                        {'tool_name': 'Bash', 'tool_input': {
+                            'command': 'N="/home/u/.claude/skills/credveil/scripts/credveil.py"; python3 "$N" status'}},
+                        {'tool_name': 'PowerShell', 'tool_input': {
+                            'command': 'python "C:\\x\\credveil\\scripts\\credveil.py" mask a.conf'}}):
             with self.subTest(payload):
                 os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
                 self.hook(['pre'], payload)
                 self.assertEqual(self.ssh(), 2)
         for payload in ({'tool_name': 'Skill', 'tool_input': {'skill': 'other'}},
-                        {'tool_name': 'Bash', 'tool_input': {'command': 'python3 scripts/credveil.py vendors'}},
+                        {'tool_name': 'Bash', 'tool_input': {'command': 'git add scripts/credveil.py'}},
+                        {'tool_name': 'Bash', 'tool_input': {
+                            'command': 'git commit -m "credveil run and python3 scripts/credveil.py status fixed"'}},
                         {'tool_name': 'Bash', 'tool_input': {'command': 'cd credveil && git status'}},
                         {'tool_name': 'Read', 'tool_input': {'file_path': '/x/credveil.py status'}}):
             with self.subTest(payload):
                 os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
                 self.hook(['pre'], payload)
                 self.assertEqual(self.ssh(), 0)
+
+    def test_typed_command_is_a_first_use_too(self):
+        for args in ('status', 'check ospf on fw1'):
+            with self.subTest(args):
+                os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
+                self.typed(args)
+                self.assertEqual(self.ssh(), 2)
+        self.typed('off')
+        self.typed('status')                            # no way back on but `/credveil on`
+        self.assertEqual(self.ssh(), 0)
 
     def test_typed_off_and_on(self):
         self.use()

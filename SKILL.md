@@ -29,9 +29,9 @@ Arguments of this invocation: `$ARGUMENTS`
 Without a task: one command and a reply of at most three lines, then stop. (`status` is a
 subcommand of the CLI below.)
 
-- **The first use of credveil turns the guard on** for the session: invoking this skill, or a
-  `status`, `run`, `get` or `mask` command. The hooks do it, so there is nothing to run for it,
-  and it holds through resume and `/clear`, and in subagents.
+- **The first use of credveil turns the guard on** for the session: this skill, typed or invoked,
+  or any credveil command. The hooks do it, so there is nothing to run for it, and it holds
+  through resume and `/clear`, and for subagents.
 - **Off belongs to the user**: only `/credveil off` typed by them works, and only `/credveil on`
   typed by them undoes it. Asked in words to switch, answer with the command.
 - `NOT ON` after a `status` means the hooks are not wired on this machine (`INSTALL.md`, step 3):

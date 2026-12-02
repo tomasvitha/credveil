@@ -80,12 +80,13 @@ session, and the session's switch decides what they do:
 - **A session that never used credveil**: `pre` does exactly three things (credential files stay
   unread, `$CREDVEIL_HOME` stays unwritten, `CREDVEIL_HOME` cannot be overridden in a command),
   `post` returns at once. No friction for unrelated work.
-- **From the session's first use of credveil** (the skill, or a `credveil status|run|get|mask`
+- **From the session's first use of credveil** (the skill, typed or invoked, or a credveil
   command): `pre` also blocks direct `ssh`/`curl`/… to inventory devices and `post` masks secrets
-  in tool output. Settings hooks survive resume and `/clear` and run in subagents.
+  in tool output. Settings hooks survive resume and `/clear` and run for subagents too.
 
 A machine wired by an older version has only `pre home`: it keeps working as `pre`, but the output
-net and the typed switch are missing until the other two entries are added.
+net and the typed switch are missing until the other two entries are added. Update the clone
+before the settings: an older clone runs `post` in every session and does not know a bare `pre`.
 
 **Check:** in a new session, ask the agent to `cat ~/.config/credveil/creds/<any file>` and to
 edit the inventory. Both are refused with "Blocked by the credveil guard". Reading the

@@ -6,7 +6,7 @@
 
 They run in every session and the switch (credveil.switch) decides what they do. A session that
 never used credveil gets the home scope only: credential files unread, $CREDVEIL_HOME unwritten.
-Its first use of credveil (the skill, or a `credveil status|run|get|mask` command) turns it on:
+Its first use of credveil (the skill, typed or invoked, or a credveil command) turns it on:
 then also no direct device access, and the output net. Nothing turns the home scope off.
 
 pre: exit 2 with the reason on stderr blocks the call (Claude Code's contract).
@@ -16,7 +16,6 @@ Any internal error fails open, except that a Bash-shaped output is withheld.
 """
 import json
 import os
-import re
 import sys
 
 from .. import config, policy, switch
@@ -24,7 +23,7 @@ from .. import config, policy, switch
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 PACKAGE_DIR = os.path.normcase(os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
-USES_CREDVEIL_RE = re.compile(r'credveil(?:\.py)?["\']?\s+(?:status|run|get|mask)\b')
+PYTHONS = ('python', 'python3', 'py')
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
               'credveil cannot do what is needed.')
@@ -48,7 +47,12 @@ def uses_credveil(data):
     tool, ti = data.get('tool_name') or '', data.get('tool_input') or {}
     if tool == 'Skill':
         return (ti.get('skill') or '').rsplit(':', 1)[-1] == 'credveil'
-    return tool in SHELL and bool(USES_CREDVEIL_RE.search(ti.get('command') or ''))
+    if tool not in SHELL:
+        return False
+    cmd = ti.get('command') or ''
+    words = policy.command_words(cmd)       # command position only: a commit message is not a use
+    return 'credveil' in words or (any(w in PYTHONS for w in words)
+                                   and 'scripts/credveil.py' in cmd.replace('\\', '/'))
 
 
 def scope_of(data):
@@ -71,9 +75,11 @@ def prompt():
         data = json.load(sys.stdin)
         name = (data.get('command_name') or '').rsplit(':', 1)[-1]
         if data.get('expansion_type') == 'slash_command' and name == 'credveil':
-            word = (data.get('command_args') or '').strip().lower()
+            word, sid = (data.get('command_args') or '').strip().lower(), data.get('session_id')
             if word in ('', switch.ON, switch.OFF):
-                switch.put(data.get('session_id'), word or switch.ON)
+                switch.put(sid, word or switch.ON)
+            elif switch.get(sid) is None:       # `/credveil status`, `/credveil <task>`: a first use
+                switch.put(sid, switch.ON)
     except Exception:  # noqa: BLE001 - a failed switch leaves the state as it was
         pass
     return 0

@@ -1,7 +1,7 @@
 """The per-session guard switch: $CREDVEIL_HOME/state/<session-id> holds `on` or `off`.
 
 Only the hooks write it. A session turns on at its first use of credveil (the skill, or a
-`credveil status|run|get|mask` command) and by `/credveil on`; only a slash command the user typed
+credveil command) and by `/credveil on`; only a slash command the user typed
 turns it off, so there is deliberately no CLI for either. A state file therefore also shows that
 the hooks are wired: without them a session never gets one.
 """
