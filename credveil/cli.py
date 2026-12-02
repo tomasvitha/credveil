@@ -1,5 +1,9 @@
 """credveil - masked, credential-free access to network devices for agents.
 
+    credveil status [--session ID]                  guard state, and which devices are ready
+    credveil on --session ID                        guard on (off: the user types /credveil off)
+    credveil onboard [ALIAS=HOST ...] [--vendor V] [--user U] [--creds NAME | --key-file F] [--port N]
+                                                    add devices; the operator runs it in a terminal
     credveil list                                   devices in the inventory (no secrets)
     credveil run ALIAS [-c CMD ...] [--vdom V | --global] [--timeout S]
                                                     SSH; commands from -c or stdin, one exec
@@ -22,10 +26,11 @@ Exit codes: the remote command's own code (run), 0 (get), or
 """
 import argparse
 import json
+import os
 import sys
 import tomllib
 
-from . import config, connectors, packs
+from . import config, connectors, onboard, packs, switch
 from .mask import Masker, mask_json
 
 EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT = 90, 91, 92, 93
@@ -172,6 +177,40 @@ def cmd_list(a):
     return 0
 
 
+def _missing(inv, alias):
+    """What still keeps a device from connecting. File presence only, never content."""
+    d = inv.device(alias)
+    out = [f'{k} missing on disk' for k in config.CRED_KEYS if d.get(k) and not os.path.isfile(d[k])]
+    if not any(d.get(k) for k in ('password_file', 'key_file')):
+        out.append('no SSH credential')
+    return out + connectors.get('ssh').missing_pin(d)
+
+
+def cmd_status(a):
+    if a.session:
+        print(switch.describe(a.session))
+    inv = config.load(required=False)
+    if inv is None or not inv.devices:
+        print('devices: none yet (add with `credveil onboard`)')
+        return 0
+    for alias in sorted(inv.devices):
+        try:
+            missing = _missing(inv, alias)
+        except (config.UsageError, ValueError) as e:
+            missing = [str(e)]
+        print(f'  {alias:24} {inv.devices[alias].get("host", "?"):20} {"; ".join(missing) or "ready"}')
+    return 0
+
+
+def cmd_on(a):
+    switch.put(a.session, switch.ON)
+    return cmd_status(a)
+
+
+def cmd_onboard(a):
+    return onboard.run(a.devices, a.vendor, a.user, a.port, a.key_file, a.creds)
+
+
 def cmd_hostkey(a):
     d = config.load().device(a.alias)
     fps = connectors.get('ssh').fingerprints(d)
@@ -195,6 +234,16 @@ def parser():
     ap = argparse.ArgumentParser(prog='credveil', description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('list')
+    sub.add_parser('status').add_argument('--session')
+    sub.add_parser('on').add_argument('--session', required=True)
+    o = sub.add_parser('onboard')
+    o.add_argument('devices', nargs='*', metavar='ALIAS=HOST')
+    o.add_argument('--vendor')
+    o.add_argument('--user')
+    o.add_argument('--port', type=int, default=22)
+    k = o.add_mutually_exclusive_group()
+    k.add_argument('--creds', metavar='NAME', help='credential file name shared by these devices')
+    k.add_argument('--key-file')
     sub.add_parser('vendors')
     r = sub.add_parser('run')
     r.add_argument('alias')
@@ -218,7 +267,8 @@ def parser():
 
 
 COMMANDS = {'list': cmd_list, 'run': cmd_run, 'get': cmd_get, 'mask': cmd_mask, 'audit': cmd_audit,
-            'hostkey': cmd_hostkey, 'vendors': cmd_vendors}
+            'hostkey': cmd_hostkey, 'vendors': cmd_vendors, 'status': cmd_status, 'on': cmd_on,
+            'onboard': cmd_onboard}
 
 
 def main(argv=None):
@@ -228,6 +278,9 @@ def main(argv=None):
     a = parser().parse_args(argv)
     try:
         return COMMANDS[a.cmd](a)
+    except (KeyboardInterrupt, EOFError):
+        print('\ncredveil: cancelled', file=sys.stderr)
+        return EXIT_USAGE
     except connectors.TransportError as e:
         print(f'credveil: {e}', file=sys.stderr)
         return EXIT_TRANSPORT

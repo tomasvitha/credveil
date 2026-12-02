@@ -1,0 +1,256 @@
+"""The session switch and `credveil onboard`. No network, no terminal, no real credentials.
+
+Run from the repo root: python -m unittest discover tests
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from types import SimpleNamespace
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from credveil import cli, config, connectors, onboard, switch  # noqa: E402
+
+HOOK = os.path.join(ROOT, 'hooks', 'claude_code.py')
+PW = 'Fake-Passw0rd-xyz'
+SID = '00000000-1111-2222-3333-444444444444'
+INVENTORY = ('[device.fw1]\nhost = "192.0.2.14"\nvendor = "fortios"\nuser = "ro"\n'
+             'password_file = "creds/fw1.pw"\nhostkey = "SHA256:old"\n')
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.realpath(self.tmp.name)
+        self.old = os.environ.get('CREDVEIL_HOME')
+        os.environ['CREDVEIL_HOME'] = self.home
+
+    def tearDown(self):
+        os.environ.pop('CREDVEIL_HOME', None)
+        if self.old is not None:
+            os.environ['CREDVEIL_HOME'] = self.old
+        self.tmp.cleanup()
+
+    def path(self, *parts):
+        return os.path.join(self.home, *parts)
+
+    def write_inventory(self):
+        os.makedirs(self.path('creds'))
+        with open(self.path('creds', 'fw1.pw'), 'w') as fh:
+            fh.write(PW)
+        with open(self.path('inventory.toml'), 'w') as fh:
+            fh.write(INVENTORY)
+
+    def cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = cli.main(list(argv))
+        return rc, out.getvalue(), err.getvalue()
+
+
+class Switch(Base):
+    def setUp(self):
+        super().setUp()
+        self.write_inventory()
+
+    def hook(self, args, payload):
+        p = subprocess.run([sys.executable, '-I', HOOK] + args, input=json.dumps(dict(payload, session_id=SID)),
+                           capture_output=True, text=True, timeout=30)
+        return p.returncode, p.stdout
+
+    def ssh(self, scope):
+        return self.hook(['pre', scope], {'tool_name': 'Bash', 'tool_input': {'command': 'ssh ro@192.0.2.14'}})[0]
+
+    def typed(self, args, name='credveil', kind='slash_command'):
+        return self.hook(['prompt'], {'expansion_type': kind, 'command_name': name, 'command_args': args})[0]
+
+    def net(self):
+        resp = {'stdout': 'login ' + PW, 'stderr': ''}
+        return self.hook(['post'], {'tool_name': 'Bash', 'tool_input': {}, 'tool_response': resp})[1]
+
+    def test_skill_invocation_turns_the_session_on_and_resume_keeps_device_access_guarded(self):
+        self.assertEqual(self.ssh('home'), 0)          # never switched on: home scope stays out of the way
+        self.assertEqual(self.ssh('full'), 2)
+        self.assertEqual(self.ssh('home'), 2)          # skill hooks gone, the always-on hook takes over
+
+    def test_typed_off_and_on(self):
+        self.assertEqual(self.ssh('full'), 2)
+        self.typed('off')
+        self.assertEqual((self.ssh('full'), self.ssh('home'), self.net()), (0, 0, ''))
+        self.typed(' ON ')
+        self.assertEqual((self.ssh('full'), self.ssh('home')), (2, 2))
+        self.assertNotIn(PW, self.net())
+        self.typed('off')
+        self.typed('')
+        self.assertEqual(self.ssh('full'), 2)
+
+    def test_off_keeps_credential_files_and_configuration_protected(self):
+        self.typed('off')
+        for tool, ti in (('Bash', {'command': f'cat {self.home}/creds/fw1.pw'}),
+                         ('Read', {'file_path': self.path('creds', 'fw1.pw')}),
+                         ('Write', {'file_path': self.path('state', SID)}),
+                         ('Bash', {'command': f'echo off > {self.home}/state/{SID}'})):
+            self.assertEqual(self.hook(['pre', 'full'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
+
+    def test_agent_cannot_flip_the_state_while_on(self):
+        self.ssh('full')
+        for tool, ti in (('Write', {'file_path': self.path('state', SID)}),
+                         ('Bash', {'command': f'echo off > {self.home}/state/{SID}'}),
+                         ('Bash', {'command': f'rm {self.home}/state/{SID}'})):
+            self.assertEqual(self.hook(['pre', 'home'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            cli.main(['off', '--session', SID])
+
+    def test_only_the_typed_credveil_command_switches(self):
+        self.ssh('full')
+        self.typed('off', name='other')
+        self.typed('off', kind='mcp_prompt')
+        self.typed('off please')
+        self.assertEqual(self.ssh('full'), 2)
+        self.typed('off', name='plugin:credveil')
+        self.assertEqual(self.ssh('full'), 0)
+
+    def test_broken_state_means_the_hooks_own_scope(self):
+        os.makedirs(self.path('state'))
+        with open(self.path('state', SID), 'wb') as fh:
+            fh.write(b'\xff\xfe')
+        self.assertEqual((self.ssh('home'), self.ssh('full')), (0, 2))
+
+    def test_session_id_cannot_leave_the_state_folder(self):
+        for sid in ('../x', 'a/b', '', None):
+            with self.assertRaises(config.UsageError):
+                switch.put(sid, switch.ON)
+        self.assertEqual(self.cli('on', '--session', '../x')[0], 92)
+
+    def test_status_lines(self):
+        first = lambda: self.cli('status', '--session', SID)[1].splitlines()[0]  # noqa: E731
+        self.assertIn('NOT RUNNING', first())
+        self.cli('on', '--session', SID)
+        self.assertIn('PARTIAL', first())
+        self.ssh('full')
+        self.assertEqual(first(), 'guard: ON')
+        self.typed('off')
+        self.assertIn('OFF', first())
+
+    def test_status_names_what_is_missing_and_shows_no_secret(self):
+        with open(self.path('inventory.toml'), 'a') as fh:
+            fh.write('\n[device.fw2]\nhost = "192.0.2.15"\nvendor = "fortios"\npassword_file = "creds/no.pw"\n'
+                     '\n[device.fw3]\nhost = "192.0.2.16"\nvendor = "nonsense"\n')
+        with connectors.use('ssh', SimpleNamespace(missing_pin=lambda d: [])):
+            rc, out, _ = self.cli('status')
+        self.assertEqual(rc, 0)
+        self.assertRegex(out, r'fw1 .* ready')
+        self.assertRegex(out, r'fw2 .* password_file missing on disk')
+        self.assertIn('fw3', out)
+        self.assertNotIn(PW, out)
+
+
+class FakeConsole:
+    def __init__(self, answers=(), secret=PW):
+        self.answers, self.pw, self.said, self.secrets = list(answers), secret, [], 0
+
+    def require_terminal(self):
+        pass
+
+    def say(self, text=''):
+        self.said.append(text)
+
+    def ask(self, text):
+        return self.answers.pop(0)
+
+    def secret(self, text):
+        self.secrets += 1
+        return self.pw
+
+
+def scanner(plink=True, silent=()):
+    def scan(d):
+        if d['host'] in silent:
+            return SimpleNamespace(fingerprints=[], known_hosts='', pinned_in_inventory=plink)
+        return SimpleNamespace(fingerprints=['SHA256:' + d['alias']], pinned_in_inventory=plink,
+                               known_hosts='' if plink else f'{d["host"]} ssh-ed25519 AAAA\n')
+    return SimpleNamespace(scan=scan)
+
+
+class Onboard(Base):
+    TWO = ['fw1=192.0.2.14', 'fw2=192.0.2.15']
+
+    def run_it(self, con, specs, transport=None, **kw):
+        with connectors.use('ssh', transport or scanner()):
+            return onboard.run(specs, console=con, **kw)
+
+    def test_several_devices_one_password(self):
+        con = FakeConsole(['y', 'y'])
+        self.assertEqual(self.run_it(con, self.TWO, vendor='fortios', user='ro', creds='lab'), 0)
+        inv = config.load(self.home)
+        self.assertEqual(con.secrets, 1)
+        for a in ('fw1', 'fw2'):
+            self.assertEqual(inv.devices[a]['password_file'], 'creds/lab.pw')
+            self.assertEqual(inv.devices[a]['hostkey'], 'SHA256:' + a)
+        self.assertEqual(inv.known_secrets('fw2'), [PW])
+        self.assertNotIn(PW, '\n'.join(con.said))
+        with open(self.path('inventory.toml')) as fh:
+            self.assertNotIn(PW, fh.read())
+        if os.name != 'nt':
+            self.assertEqual(os.stat(self.path('creds', 'lab.pw')).st_mode & 0o777, 0o600)
+
+    def test_asks_only_for_what_is_missing(self):
+        con = FakeConsole(['fw1=192.0.2.14', 'fortios', 'ro', 'y'])
+        self.assertEqual(self.run_it(con, []), 0)
+        self.assertEqual(con.answers, [])
+
+    def test_openssh_pins_the_scanned_keys_in_known_hosts(self):
+        self.run_it(FakeConsole(['y', 'y']), self.TWO, scanner(plink=False), vendor='fortios', user='ro')
+        with open(self.path('known_hosts')) as fh:
+            self.assertEqual(fh.read(), '192.0.2.14 ssh-ed25519 AAAA\n192.0.2.15 ssh-ed25519 AAAA\n')
+        self.assertNotIn('hostkey', config.load(self.home).devices['fw1'])
+
+    def test_unconfirmed_or_silent_device_is_left_out(self):
+        con = FakeConsole(['n', 'y'])
+        self.run_it(con, self.TWO + ['fw3=192.0.2.16'], scanner(silent=('192.0.2.16',)), vendor='fortios', user='ro')
+        self.assertEqual(list(config.load(self.home).devices), ['fw2'])
+
+    def test_failures_write_nothing(self):
+        cases = [(FakeConsole(['']), {}), (FakeConsole(['y'], secret=''), {}), (FakeConsole(['y'], secret=' x '), {}),
+                 (FakeConsole(['y']), {'key_file': '/no/such/key'}), (FakeConsole(['y']), {'creds': '../x'})]
+        for con, kw in cases:
+            with self.assertRaises(config.UsageError):
+                self.run_it(con, ['fw1=192.0.2.14'], vendor='fortios', user='ro', **kw)
+            self.assertEqual(os.listdir(self.home), [])
+        with self.assertRaises(Exception):
+            self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], vendor='nonsense', user='ro')
+        for bad in ('fw1', 'a b=192.0.2.1', 'x]=192.0.2.1', 'x=-oProxyCommand', 'x=1"\ny'):
+            with self.assertRaises(config.UsageError):
+                self.run_it(FakeConsole(), [bad], vendor='fortios', user='ro')
+
+    def test_existing_alias_refused_existing_credential_reused(self):
+        self.write_inventory()
+        with self.assertRaises(config.UsageError):
+            self.run_it(FakeConsole(['y']), ['fw1=192.0.2.99'], vendor='fortios', user='ro')
+        con = FakeConsole(['y'])
+        self.run_it(con, ['fw9=192.0.2.19'], vendor='fortios', user='ro', creds='fw1', port=2222)
+        inv = config.load(self.home)
+        self.assertEqual(con.secrets, 0)
+        self.assertEqual((inv.devices['fw9']['port'], inv.devices['fw1']['hostkey']), (2222, 'SHA256:old'))
+        with open(self.path('inventory.toml')) as fh:
+            self.assertTrue(fh.read().startswith(INVENTORY))
+
+    def test_odd_user_names_stay_valid_toml(self):
+        self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], vendor='fortios', user='DOM\\a "b"')
+        self.assertEqual(config.load(self.home).devices['fw1']['user'], 'DOM\\a "b"')
+
+    def test_refuses_without_a_terminal(self):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'credveil.py'), 'onboard', 'fw1=192.0.2.14',
+                            '--vendor', 'fortios', '--user', 'ro'], input='y\n', capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 92)
+        self.assertIn('needs a terminal', p.stderr)
+        self.assertEqual(os.listdir(self.home), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

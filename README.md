@@ -23,6 +23,7 @@ fixed the same way: a test case first, then the rule.
 - **Diagnostics stay intact.** IP addresses, hostnames, MACs, serials, SPIs and user names pass;
   tests pin that down.
 - **Seatbelts for Claude Code:**
+  - `/credveil on` and `/credveil off` switch the session; only the user can type it off.
   - An always-on guard keeps credential files unread and the inventory unwritten.
   - While the skill is active, a second guard blocks direct `ssh`/`curl` to inventory devices.
   - An output net masks secrets in any tool output.
@@ -33,6 +34,8 @@ fixed the same way: a test case first, then the rule.
 ## Commands
 
 ```bash
+credveil status                                 # devices and what each still misses
+credveil onboard fw1=192.0.2.14 --vendor fortios --user ro   # add devices (operator, in a terminal)
 credveil list                                   # aliases, vendors, which pins/creds are set
 credveil run <alias> -c 'get system status'     # SSH: one exec, commands in order
 credveil run <alias> --vdom Branch < cmds.txt   # FortiOS: wrapped in config vdom / edit

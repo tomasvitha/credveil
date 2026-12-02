@@ -3,6 +3,11 @@
     python -m credveil.adapters.claude_code pre home    PreToolUse, always on: $CREDVEIL_HOME only
     python -m credveil.adapters.claude_code pre full    PreToolUse, skill-scoped: also direct device access
     python -m credveil.adapters.claude_code post        PostToolUse output net (skill-scoped)
+    python -m credveil.adapters.claude_code prompt      UserPromptExpansion: the typed on/off switch
+
+Switch (credveil.switch): `pre full` runs at scope home while the session is off; `pre home` runs
+at scope full once the session is on, which keeps device access guarded after a resume, when
+Claude Code has dropped the skill-scoped hooks. Nothing turns the home scope off.
 
 pre: exit 2 with the reason on stderr blocks the call (Claude Code's contract).
 post: prints `hookSpecificOutput.updatedToolOutput`. The output of a Bash command that exits
@@ -13,7 +18,7 @@ import json
 import os
 import sys
 
-from .. import config, policy
+from .. import config, policy, switch
 from ..mask import mask_any
 
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
@@ -38,9 +43,41 @@ def decide(data, rules, scope):
     return None
 
 
+def effective_scope(scope, sid):
+    """The switch applied to a hook's own scope. No state, or a broken one: the hook's own scope."""
+    if not sid:
+        return scope
+    state = switch.get(sid)
+    if scope == 'full':
+        try:
+            switch.beat(sid)
+            if state is None:
+                switch.put(sid, switch.ON)
+        except (OSError, config.UsageError):
+            pass
+        return 'home' if state == switch.OFF else 'full'
+    return 'full' if state == switch.ON else 'home'
+
+
+def prompt():
+    """A slash command the user typed. Claude Code does not raise this event for a Skill tool call,
+    so an agent does not reach the off switch by invoking the skill."""
+    try:
+        data = json.load(sys.stdin)
+        name = (data.get('command_name') or '').rsplit(':', 1)[-1]
+        if data.get('expansion_type') == 'slash_command' and name == 'credveil':
+            word = (data.get('command_args') or '').strip().lower()
+            if word in ('', switch.ON, switch.OFF):
+                switch.put(data.get('session_id'), word or switch.ON)
+    except Exception:  # noqa: BLE001 - a failed switch leaves the state as it was
+        pass
+    return 0
+
+
 def pre(scope):
     try:
         data = json.load(sys.stdin)
+        scope = effective_scope(scope, data.get('session_id'))
         rules = policy.load()
         why = decide(data, rules, scope) if rules else None
     except Exception:  # noqa: BLE001 - fail open: a broken guard must not block unrelated work
@@ -63,6 +100,8 @@ def post():
     try:
         data = json.load(sys.stdin)
     except Exception:  # noqa: BLE001
+        return 0
+    if switch.get(data.get('session_id')) == switch.OFF:
         return 0
     resp = data.get('tool_response')
     if not isinstance(resp, (dict, list, str)):
@@ -91,6 +130,8 @@ def main(argv):
         return pre(argv[1])
     if argv[:1] == ['post']:
         return post()
+    if argv[:1] == ['prompt']:
+        return prompt()
     print(__doc__, file=sys.stderr)
     return 0
 

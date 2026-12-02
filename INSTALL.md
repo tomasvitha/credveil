@@ -1,7 +1,7 @@
 # Installing credveil
 
-Written for the agent (or person) wiring credveil into a machine. An agent can do steps 1–3;
-step 4 (pins) and step 5 (credentials) are the operator's. Each step ends with a check.
+Written for the agent (or person) wiring credveil into a machine. An agent does steps 1 and 3;
+step 2 (devices) is the operator's, with a command the agent fills in. Each step ends with a check.
 
 Requirements: Python 3.11+ (standard library only), `git`, `curl`, OpenSSH (Linux/macOS) or
 PuTTY `plink` ≥ 0.75 (Windows; Git Bash provides `bash` for the hooks). Linux and macOS:
@@ -20,20 +20,22 @@ path, so adjust it there.
 **Check:** `python3 ~/.claude/skills/credveil/scripts/credveil.py vendors` lists vendors, and
 `cd ~/.claude/skills/credveil && python3 -m unittest discover tests` ends with `OK`.
 
-## 2. Create the configuration
+## 2. Add devices (operator)
 
-Ask the operator for the device list first, then write the complete inventory in one go:
-`mkdir -p ~/.config/credveil/creds`, then create `~/.config/credveil/inventory.toml` from
-`inventory.example.toml` with one `[device.<alias>]` per device: `host`, `vendor` (see
-`credveil vendors`), `user`, and the paths of its credential files. Leave `hostkey` and
-`tls_pin` out. They come in step 4. `$CREDVEIL_HOME` moves the whole directory. The inventory
-holds no secrets, only paths.
+The agent fills in this command, the operator runs it in their own terminal (Windows: PowerShell):
 
-**Write it complete.** The moment an inventory exists, the always-on guard (step 3, already
-wired on machines that share a bootstrap) stops agents from writing into this directory. Every
-later change, pins included, is the operator's.
+```bash
+python3 ~/.claude/skills/credveil/scripts/credveil.py onboard fw1=192.0.2.14 fw2=192.0.2.15 --vendor fortios --user ro --creds site1
+```
 
-**Check:** `credveil list` shows the aliases.
+Four steps, always the same: devices, host keys (compare each with another source and confirm),
+password (typed hidden, one for the devices of this command), done. It creates
+`~/.config/credveil/` when missing, writes nothing until every answer is in, and never overwrites
+an alias or a credential file. `--key-file` uses an SSH key; without arguments it asks for
+everything. `$CREDVEIL_HOME` moves the directory. Once an inventory exists, the always-on guard
+(step 3) keeps agents from writing there; further edits are the operator's.
+
+**Check:** `credveil status` shows each device as `ready`.
 
 ## 3. Wire the always-on guard
 
@@ -65,23 +67,24 @@ it adds no friction to unrelated work. The device-access guard and the output ne
 edit the inventory. Both are refused with "Blocked by the credveil guard". Reading the
 inventory is allowed, because it holds no secrets.
 
-## 4. Pin the device keys (operator)
+## 4. REST and hand edits (operator)
 
-- **SSH:** `credveil hostkey <alias>` prints the fingerprint. The operator verifies it out of
-  band. Then either set `hostkey = "SHA256:…"` in the inventory (plink), or append
-  `ssh-keyscan -p <port> <host>` output to `~/.config/credveil/known_hosts` (OpenSSH).
-- **REST:** set `tls_pin` to the SPKI hash `sha256//<base64>`, computed with:
-  `openssl s_client -connect <host>:443 </dev/null | openssl x509 -pubkey -noout | openssl pkey
-  -pubin -outform der | openssl dgst -sha256 -binary | base64`.
+REST (vendors marked by `credveil vendors`): put the token into a file in
+`~/.config/credveil/creds/` and add `token_file` and `tls_pin` to the device. `tls_pin` is the
+SPKI hash `sha256//<base64>`:
+`openssl s_client -connect <host>:443 </dev/null | openssl x509 -pubkey -noout | openssl pkey
+-pubin -outform der | openssl dgst -sha256 -binary | base64`.
 
-## 5. Credentials (operator only)
+A changed SSH host key: `credveil hostkey <alias>`, verify it, then replace `hostkey` in the
+inventory (plink) or the line in `known_hosts` (OpenSSH).
 
-Put one value per file into `~/.config/credveil/creds/` (for example `fw1.pw`, `fw1.token`).
-The source of truth stays in your password manager. An agent must never see or type these
-values, and the guard blocks it from reading them.
+## 5. The switch
 
-**Check:** `credveil run <alias> -c '<a harmless show/get command>'` prints masked output, and
-stderr ends with `credveil: masked …`.
+In Claude Code, `/credveil on` turns the guard on for the session, `/credveil off` turns it off
+(only when the user types it), `/credveil status` shows it. State lives in `$CREDVEIL_HOME/state/`.
+
+**Check:** in a new session, `/credveil on`, then ask for `ssh` to an inventory address: refused.
+`/credveil off`: the same command runs. Reading a credential file is refused in both.
 
 ## Other agent runtimes
 

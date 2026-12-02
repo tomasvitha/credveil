@@ -10,13 +10,19 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 
 ## Open
 
+### `guard home` — a credential path named in a heredoc body blocks the command
+- Writing a note whose text only mentions `~/.config/credveil/creds/fw1.pw` is refused; credential
+  paths match anywhere in the command, prose included.
+- Cost: one blocked call and a reworded note.
+- Fix idea: drop heredoc bodies that feed no interpreter (`policy._code`) before the path match.
+
 ### `generic` — FortiOS session `hash=` masked as `<hex:32>`
 - Seen in `diagnose sys session list`: `hash=0123…` (32 hex) becomes `<hex:32>`.
 - Cost: low. It is a session-table hash and seldom needed.
 - Fix idea: a FortiOS-pack exemption for `hash=` inside session-list lines. It is not added to
   the generic exemptions, because `hash` can also label a password hash elsewhere.
 
-### `ssh` — `--More--` paging could split a value (unverified)
+### `ssh` — `--More--` paging could split a value (paging seen live with plink, no split value yet)
 - If the device pages output, a secret split around `--More--` is masked only up to the split.
 - Fix idea: disable paging per pack (`terminal length 0`, `config system console / set output
   standard`) via `wrap_commands`. Check first whether plink `-m` allocates a pty.

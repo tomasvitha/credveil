@@ -1,12 +1,17 @@
 ---
 name: credveil
-description: "Masked, credential-free access to network devices (FortiGate, Cisco, Aruba CX/AOS-S, Comware, Junos, MikroTik): `credveil run` (SSH) and `credveil get` (REST) read credentials themselves and mask passwords, hashes, keys and certificates before the agent sees any output; `credveil mask`/`audit` do the same for exports and log dumps. Use for any live command on a network device, before reading a raw config export or device log, when setting up device access or credentials, and when the credveil guard blocked a command."
+description: "Credential guard for network devices (FortiGate, Cisco, Aruba, Comware, Junos, MikroTik): on/off switch for the session (`/credveil on|off|status`), masked access through `credveil run`/`get`, masking of exports and logs with `credveil mask`. Invoke before a live command on a network device, before reading a raw config export or device log, to set up access to a new device or customer environment, and when the credveil guard blocked a command. Offer it in one line, without invoking, when the conversation heads there: the user plans device troubleshooting, mentions a file with device credentials, or pastes device config or a device secret."
 hooks:
   PreToolUse:
     - matcher: "Bash|PowerShell|Read|Grep|Edit|Write|MultiEdit|NotebookEdit"
       hooks:
         - type: command
           command: 'bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/credveil}/hooks/run-py.sh" pre full'
+  UserPromptExpansion:
+    - matcher: "credveil"
+      hooks:
+        - type: command
+          command: 'bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/credveil}/hooks/run-py.sh" prompt'
   PostToolUse:
     - matcher: "Bash|PowerShell|Read|Grep"
       hooks:
@@ -28,13 +33,70 @@ between you and the device:
 - **Goal: best-effort, low friction.** Fewer secrets reaching the model, without getting in the
   way of troubleshooting. Over-masking and needless blocks count as bugs too.
 
+## The switch
+
+Arguments of this invocation: `$ARGUMENTS`
+
+| Argument | Do |
+|---|---|
+| `on` | run `on --session ${CLAUDE_SESSION_ID}`, reply with its guard line and the device count |
+| none, `off`, `status` | run `status --session ${CLAUDE_SESSION_ID}`, reply with the guard line and any device not `ready` |
+| a task | `status` as above; mention the guard line only when it is not `ON`, then do the task |
+
+Without a task: one command and a reply of at most three lines, then stop. (`on` and
+`status` are subcommands of the CLI below.)
+
+- Invoking this skill turns the guard **on**, unless the user had turned it off in this session;
+  then run `on` only when they ask for it.
+- **Off belongs to the user**: only `/credveil off` typed by them works. Asked in words to turn it
+  off, answer with that command. If status still says ON after it, the session had not been on
+  before, so have them type it once more.
+- `PARTIAL` or `NOT RUNNING` means the output net is down, usually because the session was resumed:
+  invoke this skill again before touching a device. After any resume, do that first.
+- Off lifts the device-access block and the output net. Credential files stay unread and
+  `run`/`get` still mask.
+
+## Offering it
+
+Offer once per session, in one line in the user's language, and go on with the work: "Turn on the
+credveil guard? (`/credveil on`)". Invoke without asking when the next step itself would run a command on a device
+or read a raw export; waiting for an answer there would leak first.
+
+A secret already pasted into the chat has reached the provider: say so, and suggest rotating it.
+
+## A new device or environment
+
+1. Run `status`. Take what is known from the conversation and the user's notes: address, vendor,
+   user. Discover the rest (model, version, VDOMs, HA) from the first login, not by asking.
+2. Ask for what is missing in one message, only these lines, dropping the known ones:
+
+   > Addresses (name=IP):
+   > Vendor:
+   > User:
+   > Same password on all? (yes/no)
+
+3. Hand over one command, filled in, for the user's own terminal (Windows: PowerShell and `python`
+   with the absolute path; Linux/macOS: `python3`). Different passwords or vendors: one command
+   per group.
+
+   `python <skill dir>/scripts/credveil.py onboard fw1=192.0.2.14 fw2=192.0.2.15 --vendor fortios --user ro --creds site1`
+
+   It always runs the same four steps: devices, host keys (the user compares and confirms), password
+   (typed there, hidden), done. SSH key instead of a password: `--key-file`. The password and the
+   host-key confirmation are the user's; keep both out of the chat. The inventory is theirs to
+   edit too, so `onboard` is the only way in.
+4. On their word, run `status`, then one harmless `show`/`get` per device. Done when each prints
+   masked output and stderr ends with `credveil: masked …`; report model and version, and stop.
+
+REST tokens and TLS pins are not part of `onboard`: `INSTALL.md` § 4.
+
 ## Running it
 
 ```bash
 N="${CLAUDE_SKILL_DIR}/scripts/credveil.py"    # Windows: python "$N" …   Linux/macOS: python3 "$N" …
 # No substitution (the path above starts with /scripts, e.g. in Codex): use the directory this
 # SKILL.md was loaded from instead, e.g. ~/.agents/skills/credveil/scripts/credveil.py
-python3 "$N" list                              # aliases, vendors, which pins/creds are set
+python3 "$N" status                            # devices and what each still misses
 python3 "$N" run <alias> -c 'get system status' -c 'get router info ospf neighbor'
 python3 "$N" run <alias> --vdom Branch <<'EOF'
 get router info ospf neighbor
@@ -65,11 +127,13 @@ group names stay: troubleshooting needs them.
 
 | Hook | When | Does |
 |---|---|---|
-| `pre home` | always (wired in user settings, see INSTALL.md) | blocks reads of credential files, writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME` |
-| `pre full` | from this skill's invocation on | also blocks ssh/plink/curl/… **in command position** to an inventory host |
-| `post` | from this skill's invocation on | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
+| `pre home` | always (wired in user settings, see INSTALL.md) | blocks reads of credential files, writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME`; once the session is on, also what `pre full` blocks, resumed sessions included |
+| `pre full` | from this skill's invocation, while on | also blocks ssh/plink/curl/… **in command position** to an inventory host |
+| `post` | from this skill's invocation, while on | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
+| `prompt` | from this skill's invocation | `/credveil on` and `/credveil off` typed by the user |
 
-String matching, a seatbelt not a sandbox. The output of a Bash command that exits non-zero
+Claude Code drops the last three on resume and `/clear`. String matching, a seatbelt not a
+sandbox. The output of a Bash command that exits non-zero
 is not rewritten (Claude Code limit). **A Read that shows `<masked…>` is not the file on disk:**
 change such a file with Edit only; a Write built from the masked view would store `<masked>`.
 

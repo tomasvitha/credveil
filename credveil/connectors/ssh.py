@@ -68,18 +68,36 @@ def run(d, cmds, timeout):
     return Result(decode(p.stdout), decode(p.stderr), p.returncode)
 
 
-def fingerprints(d):
-    """The device's host-key fingerprints, for the operator to verify and pin."""
+def scan(d):
+    """The device's host keys: fingerprints to verify, and the known_hosts lines they came from.
+
+    plink pins by fingerprint in the inventory, OpenSSH by known_hosts."""
     port = str(d.get('port', 22))
     if _uses_plink(d):
         p = subprocess.run([_which('plink', 'plink.exe'), '-ssh', '-batch', '-P', port,
                             f'credveil-probe@{d["host"]}', 'exit'],
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         text = decode(p.stdout) + decode(p.stderr)
-        return sorted({w.strip('.,') for w in text.split() if w.startswith('SHA256:')})
+        fps = sorted({w.strip('.,') for w in text.split() if w.startswith('SHA256:')})
+        return SimpleNamespace(fingerprints=fps, known_hosts='', pinned_in_inventory=True)
     p = subprocess.run([_which('ssh-keyscan'), '-p', port, d['host']], capture_output=True, timeout=30)
     q = subprocess.run([_which('ssh-keygen'), '-lf', '-'], input=p.stdout, capture_output=True)
-    return [line for line in decode(q.stdout).splitlines() if line.strip()]
+    fps = [line for line in decode(q.stdout).splitlines() if line.strip()]
+    lines = [x for x in decode(p.stdout).splitlines() if x.strip() and not x.startswith('#')]
+    return SimpleNamespace(fingerprints=fps, known_hosts=''.join(x + '\n' for x in lines),
+                           pinned_in_inventory=False)
 
 
-register('ssh', SimpleNamespace(run=run, fingerprints=fingerprints))
+def fingerprints(d):
+    return scan(d).fingerprints
+
+
+def missing_pin(d):
+    """What the host-key check still needs, as a list for `credveil status`."""
+    if _uses_plink(d):
+        return [] if d.get('hostkey') else ['no hostkey pin']
+    return [] if os.path.isfile(os.path.join(config.home(), 'known_hosts')) else ['no known_hosts']
+
+
+register('ssh', SimpleNamespace(run=run, scan=scan, fingerprints=fingerprints,
+                                missing_pin=missing_pin))
