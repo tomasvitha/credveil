@@ -113,6 +113,9 @@ class Switch(Base):
                         {'tool_name': 'Bash', 'tool_input': {
                             'command': 'git commit -m "credveil run and python3 scripts/credveil.py status fixed"'}},
                         {'tool_name': 'Bash', 'tool_input': {'command': 'cd credveil && git status'}},
+                        {'tool_name': 'Bash', 'tool_input': {       # the path only travels in a prompt
+                            'command': 'N=$HOME/.claude/skills/credveil/scripts/credveil.py; python3 - <<EOF\n'
+                                       'print(1)\nEOF\nclaude -p "then run python3 $N status"'}},
                         {'tool_name': 'Read', 'tool_input': {'file_path': '/x/credveil.py status'}}):
             with self.subTest(payload):
                 os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))

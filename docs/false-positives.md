@@ -34,6 +34,11 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 
 ## Closed
 
+- `guard` — a session no longer turns on because a command names the credveil script (a path in
+  a variable, a prompt for another program): `policy.runs_credveil` reads what is run
+  (`test_claude_code.UseDetection`). Not seen as a run: the whole command line kept in a variable,
+  a shell function around it, a heredoc fed to `sh`.
+
 - `pack cli` — BGP communities (`set community`, `match community`, `Community: …`), key ids
   (`key 1`), status prose (`No key configured`, `% Password required, …`) and Comware/IKE state
   tables pass unchanged; `community` is a secret word only in SNMP statements, and SNMP `show`

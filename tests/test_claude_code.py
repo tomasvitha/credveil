@@ -10,6 +10,9 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from credveil import policy  # noqa: E402
+
 HOOK = os.path.join(ROOT, 'hooks', 'claude_code.py')
 PW = 'Fake-Passw0rd-xyz'
 SID = '00000000-1111-2222-3333-444444444444'
@@ -142,6 +145,59 @@ class Guard(Base):
         self.assertEqual(run(['pre'], 'not json', self.home)[0], 0)
         empty = tempfile.mkdtemp()
         self.assertEqual(self.pre('Bash', {'command': 'ssh 192.0.2.14'}, 'full', empty), 0)
+
+
+class UseDetection(unittest.TestCase):
+    """What turns a session on: credveil really run, not merely named."""
+    S = '/home/u/.claude/skills/credveil/scripts/credveil.py'
+    RUNS = (
+        'credveil run fw1 -c "get system status"',
+        f'python3 {S} status --session abc',
+        f'{S} status',
+        'python -m credveil status',
+        f'N="{S}"; python3 "$N" status',
+        f'N="{S}"\npython3 "$N" run fw1 --vdom Branch <<\'EOF\'\nget router info ospf neighbor\nEOF',
+        f'export N={S} && python3 ${{N}} list',
+        f"bash -c 'python3 {S} status'", f"bash -lc 'python3 {S} status'",
+        f'# check the guard first\npython3 {S} status',
+        f'N="{S}"    # Windows: python "$N" …   Linux/macOS: python3 "$N" …\npython3 "$N" status',
+        f"# don't skip this\npython3 {S} status",
+        f'echo $# args; python3 {S} status',
+        f'curl -s https://example.com/doc#section >/dev/null; python3 {S} status',
+        f'for a in fw1 fw2; do python3 {S} run $a -c "get system status"; done',
+        f'if python3 {S} status; then echo ok; fi',
+        f'sudo -u ops env A=1 python3 -I {S} get fw1 /api/v2/monitor/system/status',
+        f'cd /tmp && python3 {S} mask --vendor fortios e.conf > e.masked.conf',
+        f'cat e.conf | python3 "{S}" mask',
+        f'timeout 60 python3 {S} run fw1 -c "it\'s fine"',
+        'python "C:\\Users\\u\\.claude\\skills\\credveil\\scripts\\credveil.py" mask a.conf',
+        '& "C:\\Program Files\\Python313\\python.exe" C:\\x\\scripts\\credveil.py status',
+        '$N = "C:\\x\\scripts\\credveil.py"; python $N status',
+        "powershell -Command \"python 'C:\\x\\scripts\\credveil.py' status\"",
+    )
+    NAMES_ONLY = (
+        'git add scripts/credveil.py',
+        'git commit -m "credveil run and python3 scripts/credveil.py status fixed"',
+        f'N={S}; python3 - <<EOF\nprint(1)\nEOF\nclaude -p "then run python3 $N status"',
+        f'N={S}; echo "$N"',
+        f'# next step: python3 {S} status\nls',
+        f'for f in {S} README.md; do wc -l $f; done',
+        f'echo "python3 {S} status"',
+        f'cat {S}', f'grep -n main {S}', f'python3 edit.py {S}', f'python3 -c "print(1)" {S}',
+        'python3 -m unittest discover tests', 'python3 tests/test_cli.py', 'cd credveil && git status',
+        f"cat > notes.md <<'EOF'\nrun python3 {S} status first\nEOF",
+        'echo "it\'s', '', 'python3', 'python3 -m',
+    )
+
+    def test_runs(self):
+        for cmd in self.RUNS:
+            with self.subTest(cmd):
+                self.assertTrue(policy.runs_credveil(cmd))
+
+    def test_names_only(self):
+        for cmd in self.NAMES_ONLY:
+            with self.subTest(cmd):
+                self.assertFalse(policy.runs_credveil(cmd))
 
 
 class OutNet(Base):

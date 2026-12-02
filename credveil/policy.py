@@ -10,6 +10,7 @@ workaround (an encoded command, a script file) gets past string matching.
 """
 import os
 import re
+import shlex
 from dataclasses import dataclass
 
 from . import config
@@ -199,6 +200,75 @@ def command_words(cmd, depth=0):
         if toks:
             words.append(_word(toks[0]))
     return words
+
+
+PYTHONS = frozenset({'python', 'python3', 'py'})
+SHELLS = frozenset({'bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd'})
+# words that may stand before the command of a segment: variable setters and shell keywords
+LEADERS = frozenset({'export', 'set', 'declare', 'typeset', 'local', 'if', 'then', 'else', 'elif', 'do', 'while',
+                     'until', '!', '{'})
+RUNNERS = PYTHONS | SHELLS | {'credveil', 'credveil.py'}
+OPERATOR_RE = re.compile(r'[();<>|&]+')
+ASSIGN_RE = re.compile(r'(\w+)=(.*)', re.S)
+INLINE_FLAG_RE = re.compile(r'(?i)-[a-z]*c|-command|/c')        # `-c`, `-lc`, PowerShell, cmd
+VARIABLE_RE = re.compile(r'\$\{?(\w+)\}?')
+
+
+def runs_credveil(cmd, depth=0):
+    """True where the command runs credveil: its entry point, `python …/credveil.py` (the path may
+    come from a variable set in the same command) or `python -m credveil`, also behind `sh -c`.
+    A path that is only named does not count: a commit message, `git add`, a prompt handed to
+    another program, a variable nobody runs."""
+    lex = shlex.shlex(HEREDOC_RE.sub('<<HEREDOC\n', cmd).replace('\n', ' ; '), posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.escape = True, ''         # backslashes stay: Windows paths
+    lex.commenters = ''                                 # a `#` is a word here: `$#`, a URL fragment
+    try:
+        tokens = list(lex)
+    except ValueError:      # an unbalanced quote (an apostrophe in a comment): rather on than off
+        words = command_words(cmd)
+        return 'credveil' in words or (bool(PYTHONS.intersection(words)) and 'credveil.py' in cmd)
+    env, seg = {}, []
+    for tok in tokens + [';']:
+        if not OPERATOR_RE.fullmatch(tok):
+            seg.append(tok)
+            continue
+        if _segment_runs_credveil(seg, env, depth):
+            return True
+        seg = []
+    return False
+
+
+def _segment_runs_credveil(seg, env, depth):
+    if len(seg) >= 3 and seg[1] == '=' and seg[0].startswith('$'):      # PowerShell `$N = "…"`
+        env[seg[0][1:]] = seg[2]
+        return False
+    wrapped = False
+    while seg:
+        m = ASSIGN_RE.fullmatch(seg[0])
+        if m:
+            env[m.group(1)] = m.group(2)
+        elif _word(seg[0]) in WRAPPERS:
+            wrapped = True
+        elif not (_word(seg[0]) in LEADERS or seg[0].startswith('-') or seg[0].isdigit()):
+            break
+        seg = seg[1:]
+    if wrapped:         # `sudo -u ops python3 …`: an option's value may stand before the command
+        seg = next((seg[i:] for i, t in enumerate(seg) if _word(t) in RUNNERS), seg)
+    if not seg:
+        return False
+    word, args = _word(seg[0]), seg[1:]
+    if word in ('credveil', 'credveil.py'):
+        return True
+    if word in SHELLS:
+        return depth < 3 and any(INLINE_FLAG_RE.fullmatch(flag) and runs_credveil(arg, depth + 1)
+                                 for flag, arg in zip(args, args[1:]))
+    if word not in PYTHONS:
+        return False
+    if '-m' in args[:-1]:
+        return args[args.index('-m') + 1].split('.')[0] == 'credveil'
+    script = next((a for a in args if not a.startswith('-')), '')
+    var = VARIABLE_RE.fullmatch(script)
+    return _word(env.get(var.group(1), '') if var else script) == 'credveil.py'
 
 
 def opens_transport(cmd):

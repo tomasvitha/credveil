@@ -28,7 +28,6 @@ from .. import config, policy, switch
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 PACKAGE_DIR = os.path.normcase(os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
-PYTHONS = ('python', 'python3', 'py')
 EXIT_NOTE = '\necho "[credveil: exit code $?]"'     # INSTALL.md carries this exact text as an allow rule
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
@@ -53,12 +52,7 @@ def uses_credveil(data):
     tool, ti = data.get('tool_name') or '', data.get('tool_input') or {}
     if tool == 'Skill':
         return (ti.get('skill') or '').rsplit(':', 1)[-1] == 'credveil'
-    if tool not in SHELL:
-        return False
-    cmd = ti.get('command') or ''
-    words = policy.command_words(cmd)       # command position only: a commit message is not a use
-    return 'credveil' in words or (any(w in PYTHONS for w in words)
-                                   and 'scripts/credveil.py' in cmd.replace('\\', '/'))
+    return tool in SHELL and policy.runs_credveil(ti.get('command') or '')
 
 
 def scope_of(data):
