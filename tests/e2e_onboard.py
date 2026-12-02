@@ -21,6 +21,17 @@ CLI = [sys.executable, os.path.join(ROOT, 'scripts', 'credveil.py')]
 USER, PW = os.environ.pop('CREDVEIL_E2E_USER'), os.environ.pop('CREDVEIL_E2E_PW')
 
 
+def report(kind, e, tb):
+    """Show the failure as a CI annotation too (readable without signing in)."""
+    sys.__excepthook__(kind, e, tb)
+    text = f'line {tb.tb_lineno}: {kind.__name__}: {e}'.replace(PW, '<pw>')
+    print('::error::' + text.replace('%', '%25').replace('', '').replace('
+', '%0A'))
+
+
+sys.excepthook = report
+
+
 class Terminal:
     def __init__(self, args):
         self.text, self.p = '', PtyProcess.spawn(args, env=dict(os.environ), dimensions=(50, 200))
