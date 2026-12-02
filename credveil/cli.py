@@ -15,11 +15,11 @@
 
 The agent never sees a credential: credveil reads the password and token files named in the
 inventory, hands them to plink/ssh/curl through files (not argv), and masks stdout and stderr
-before printing. Fail-closed: if a known credential survives masking, or masking itself
-crashes, nothing of the output is printed.
+before printing. Fail-closed: if a known credential survives the masking rules, or masking
+itself crashes, nothing of the output is printed.
 
 Exit codes: the remote command's own code (run), 0 (get/mask/audit), or
-  90  output withheld: a known credential is in the output (run) or survived masking (mask)
+  90  output withheld: a known credential survived masking
   91  output withheld: masking failed
   92  inventory or usage error
   93  transport error (client missing, timeout, curl failure incl. TLS pin mismatch)
@@ -39,15 +39,10 @@ EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT = 90, 91, 92, 93
 def emit(vendor, known, res, as_json=False):
     """Mask both streams; print them only if no known secret survives. Returns the exit code."""
     try:
-        m = Masker(vendor, known=known)
-        # A credential in the raw output means the device echoed it where no rule expects it:
-        # withhold everything rather than trust the rest of the masking.
-        raw_out, raw_err = m.leaks(res.stdout), m.leaks(res.stderr)
-        if raw_out or raw_err:
-            print(f'credveil: output withheld - the device output contains a known credential '
-                  f'(stdout lines {raw_out}, stderr lines {raw_err}). Tell the operator; do not retry '
-                  f'around it.', file=sys.stderr)
-            return EXIT_LEAK
+        # The rules mask first, without the known credentials: one stored in the config
+        # (`set passwd …`) is a secret like any other there. One that survives the rules was
+        # echoed where no rule expects it, so nothing of the output is trusted.
+        m, survived = Masker(vendor), Masker(vendor, known=known).leaks
         out = None
         if as_json:
             try:
@@ -55,17 +50,17 @@ def emit(vendor, known, res, as_json=False):
             except ValueError:
                 pass
         out = out if out is not None else m.text(res.stdout)
-        me = Masker(vendor, known=known)
+        me = Masker(vendor)
         err = me.text(res.stderr)
         m.counts.update(me.counts)      # one summary line for both streams
-        leaks_out, leaks_err = m.leaks(out), m.leaks(err)
+        leaks_out, leaks_err = survived(out), survived(err)
     except Exception as e:  # noqa: BLE001 - any failure means nothing is printed
         print(f'credveil: output withheld, masking failed ({type(e).__name__})', file=sys.stderr)
         return EXIT_MASKFAIL
     if leaks_out or leaks_err:
-        print(f'credveil: output withheld - a known credential survived masking '
-              f'(stdout lines {leaks_out}, stderr lines {leaks_err}). Report this as a '
-              f'masking bug; do not retry around it.', file=sys.stderr)
+        print(f'credveil: output withheld - a known credential is in the output where no masking '
+              f'rule covers it (stdout lines {leaks_out}, stderr lines {leaks_err}). Tell the '
+              f'operator; do not retry around it.', file=sys.stderr)
         return EXIT_LEAK
     sys.stdout.write(out)
     sys.stdout.flush()

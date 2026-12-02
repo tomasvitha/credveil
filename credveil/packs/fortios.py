@@ -1,7 +1,7 @@
 """FortiOS (FortiGate, FortiAnalyzer, FortiManager): `set <key> <value>` inside `config` paths.
 
-SNMP v1/v2c community names are not masked here (design decision: not a secret); the cli and
-routeros packs still mask them. `ENC` blobs are caught by the generic rules whatever the key.
+SNMP v1/v2c community names are not masked here (design decision: not a secret); the cli pack
+masks them in SNMP config statements only, routeros under `/snmp community`. `ENC` blobs are caught by the generic rules whatever the key.
 """
 import re
 
@@ -12,7 +12,8 @@ from . import ApiProfile, Pack, fingerprints, register
 SECRET_KEYS = frozenset({
     'passwd', 'password', 'old-password', 'psksecret', 'psksecret-remote', 'ppk-secret',
     'private-key', 'secret', 'key', 'key-string', 'md5-key', 'authentication-key',
-    'auth-pwd', 'priv-pwd', 'authpasswd', 'passphrase', 'sae-password', 'api-key'})
+    'auth-pwd', 'priv-pwd', 'authpasswd', 'passphrase', 'sae-password', 'api-key',
+    'authkey', 'enckey'})                        # `config vpn ipsec manualkey`
 SECRET_SUFFIXES = ('-password', '-passwd', '-pwd', '-secret', '-private-key', '-key-string')
 NOT_SECRET_PATHS = ('gui-dashboard',)        # dashboard widgets use `key` as a field name
 

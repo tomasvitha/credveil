@@ -378,5 +378,16 @@ class Net(unittest.TestCase):
         self.assertEqual(sm.net_mask('port 22 open', known=['22']), 'port 22 open')
 
 
+class KnownCredentials(unittest.TestCase):
+    def test_short_value_matches_only_as_a_word(self):
+        m = sm.Masker('generic', known=['test'])
+        self.assertEqual(m.leaks('latest firmware\nlogin test ok\ntest123\n'), [2])
+        self.assertEqual(m.text('latest test'), 'latest <masked:known>')
+
+    def test_long_value_matches_anywhere_and_encoded(self):
+        m = sm.Masker('generic', known=['Pa55/word!x'])
+        self.assertEqual(m.leaks('xPa55/word!xy\nPa55%2Fword%21x\nclean\n'), [1, 2])
+
+
 if __name__ == '__main__':
     unittest.main()

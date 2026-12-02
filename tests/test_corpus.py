@@ -24,10 +24,6 @@ class Case(NamedTuple):
 
 
 LEAKS = [
-    Case('IOS show snmp community', 'ios',
-         'Community name: s3cretRO\nCommunity Index: s3cretRO\nCommunity SecurityName: s3cretRO\n'
-         'storage-type: nonvolatile        active\n',
-         ('s3cretRO',), ('storage-type: nonvolatile',)),
     Case('IOS show crypto isakmp key', 'ios',
          'Keyring      Hostname/Address                            Preshared Key\n\n'
          'default      192.0.2.10                                  PskKey123\n'
@@ -51,6 +47,33 @@ LEAKS = [
     Case('IOS key ids before md5', 'ios',
          'ntp authentication-key 1 md5 NtpKey1 7\n ip ospf message-digest-key 1 md5 7 0822455D0A16\n',
          ('NtpKey1', '0822455D0A16'), ('authentication-key 1 md5', 'message-digest-key 1 md5')),
+    Case('SNMP community statements (config), four syntaxes', 'cli',
+         'snmp-server community Comm1RO ro\nno snmp-server community Comm2Old\n'
+         'snmp-agent community write Comm3Rw\nset snmp community Comm4Jun authorization read-only\n',
+         ('Comm1RO', 'Comm2Old', 'Comm3Rw', 'Comm4Jun'), ('snmp-server community', 'authorization read-only')),
+    Case('Comware simple authentication', 'comware', ' authentication-mode simple plain SimplePw1\n',
+         ('SimplePw1',), ('authentication-mode simple plain',)),
+    Case('FortiOS manual IPsec keys', 'fortios',
+         'config vpn ipsec manualkey\n    edit "m"\n        set authkey 0102030405060708-090a0b0c0d0e0f10\n'
+         '        set enckey 1112131415161718-191a1b1c1d1e1f20\n        set localspi 0x100\n',
+         ('0102030405060708', '1112131415161718'), ('set localspi 0x100',)),
+    Case('values with punctuation, a qualifier before the value', 'ios',
+         'username a password 0 Zx9kLm2q,\ncrypto isakmp key Ab12Cd34: address 192.0.2.1\n'
+         'Password (encrypted): Xy12Zw34\nenable password 123\n',
+         ('Zx9kLm2q', 'Ab12Cd34', 'Xy12Zw34', 'password 123'), ('address 192.0.2.1',)),
+    Case('Junos SNMP community in a group', 'junos',
+         'set groups G snmp community GrpComm authorization read-only\n', ('GrpComm',)),
+    Case('key table with a rule line, a ragged row and an address header', 'ios',
+         'Keyring      Hostname/Address                            Preshared Key\n'
+         '------------------------------------------------------------------\n'
+         'default      192.0.2.10                                  PskKey123\n'
+         'default 198.51.100.7 Other9Psk\n'
+         'default      198.51.100.8                                Third8Psk\n\n'
+         'IPv4 Address       Preshared Key\n192.0.2.10         Psk4Key123\n',
+         ('PskKey123', 'Third8Psk', 'Psk4Key123'), ('192.0.2.10',)),
+    Case('hexdump with a short last line', 'generic',
+         '0x0000:  4500 003c 1c46 4000 4006 b1e6 ac10 0a63\n0x0010:  ac10 0a0c ab12\n'
+         'aa bb cc dd ee ff 00 11\n22 33 4a\n', ('ab12', '4a', 'b1e6')),
     Case('IOS autonomous AP wpa-psk', 'ios', ' wpa-psk ascii 0 WifiPass123\n', ('WifiPass123',)),
     Case('AOS-CX SNMPv3 user (input syntax)', 'aos-cx',
          'snmpv3 user u auth sha auth-pass plaintext AuthCx1 priv aes priv-pass plaintext PrivCx1\n',

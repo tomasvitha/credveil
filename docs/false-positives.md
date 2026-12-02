@@ -34,6 +34,14 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 
 ## Closed
 
+- `pack cli` — BGP communities (`set community`, `match community`, `Community: …`), key ids
+  (`key 1`), status prose (`No key configured`, `% Password required, …`) and Comware/IKE state
+  tables pass unchanged; `community` is a secret word only in SNMP statements, and SNMP `show`
+  output is let through (`test_operational`).
+- `generic` — `ae0 ae1 ae2` is no hexdump: 4+ groups of one width (`test_operational`).
+- `cli` — a login password stored in the config no longer withholds `show running-config`; the
+  known-credential check runs after the rules, short values match as whole words (`test_cli`).
+
 - `generic` — a 32-hex SAML user id in `xauthuser` no longer masks; identity keys skip the
   backstops (`test_mask.Identity`).
 - `guard full` — a device name with "SSH" in a commit message no longer blocks; transports

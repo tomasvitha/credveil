@@ -16,7 +16,7 @@ class Masker:
 
     def __init__(self, vendor='generic', known=()):
         self.pack = packs.get(vendor)
-        self.known = [k for k in (s.strip() for s in known if s) if len(k) >= g.MIN_KNOWN]
+        self._known = g.known_re(known)
         self.counts = Counter()
         self._lines = self.pack.line_masker()
         self._json_keys = self.pack.json_secret_keys
@@ -43,7 +43,8 @@ class Masker:
             self._ppk = int(p.group(1))
             self.counts['ppk'] += 1
             return self._flush_hex() + [line]
-        if g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line):
+        if (g.HEXMORE_RE.match(line) if self._hexrun
+                else g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line)):
             if not self._hexrun:
                 self._hexlead = line[:len(line) - len(line.lstrip())]
             self._hexrun += 1
@@ -51,7 +52,7 @@ class Masker:
         out.extend(self._flush_hex())
         line = self._lines.line(line, self.counts)
         line = g.mask_line(line, self.counts, self._json_keys, backstops)
-        out.append(g.mask_known(line, self.known, self.counts))
+        out.append(g.mask_known(line, self._known, self.counts))
         return out
 
     def _in_pem(self, line):
@@ -96,8 +97,9 @@ class Masker:
 
     def leaks(self, text):
         """1-based line numbers where a known secret (or an encoding of it) still appears."""
-        return [i for i, line in enumerate(text.split('\n'), 1)
-                if any(v in line for k in self.known for v in g.variants(k, g.MIN_KNOWN))]
+        if self._known is None or not self._known.search(text):
+            return []
+        return [i for i, line in enumerate(text.split('\n'), 1) if self._known.search(line)]
 
     def summary(self):
         return ', '.join(f'{k}={v}' for k, v in sorted(self.counts.items())) or 'nothing'

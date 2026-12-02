@@ -94,6 +94,14 @@ class CliE2E(unittest.TestCase):
         self.assertNotIn(PW, err)
         self.assertIn('withheld', err)
 
+    def test_password_stored_in_the_config_is_masked_not_withheld(self):
+        cfg = f'config user local\n    edit "a"\n        set passwd {PW}\n    next\nend\n'
+        with connectors.use('ssh', SimpleNamespace(run=lambda d, c, t: Result(cfg, '', 0))):
+            rc, out, err = self.run_cli('run', 'fw', '-c', 'show user local')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('set passwd <masked>', out)
+        self.assertNotIn(PW, out + err)
+
     def test_masking_failure_withholds_everything(self):
         with connectors.use('ssh', SimpleNamespace(run=lambda d, c, t: Result(object(), '', 0))):
             rc, out, err = self.run_cli('run', 'fw', '-c', 'x')

@@ -22,7 +22,11 @@ def pem_marker(label, block):
 PEM_BEGIN_RE = re.compile(r'-----BEGIN ([A-Z0-9 ]+)-----')
 PEM_INLINE_RE = re.compile(r'-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----', re.S)
 PPK_RE = re.compile(r'^\s*Private-Lines:\s*(\d+)\s*$')
-HEXLINE_RE = re.compile(r'^\s*(?:0x[0-9a-fA-F]+:?\s+)?(?:[0-9A-Fa-f]{2,8}\s+){2,}[0-9A-Fa-f]{2,8}\s*$')
+HEXMORE_RE = re.compile(r'^\s*(?:0x[0-9a-fA-F]+:?\s+)?(?:[0-9A-Fa-f]{2,8}\s+)*[0-9A-Fa-f]{2,8}\s*$')
+# A dump starts with 4+ groups of one width (2, 4 or 8 digits): `ae0 ae1 ae2` and `Fa0 Fa1` are
+# interface names. Once inside, HEXMORE_RE takes the shorter last line too.
+HEXLINE_RE = re.compile(r'^\s*(?:0x[0-9a-fA-F]+:?\s+)?(?:(?:[0-9A-Fa-f]{2}\s+){3,}[0-9A-Fa-f]{2}'
+                        r'|(?:[0-9A-Fa-f]{4}\s+){3,}[0-9A-Fa-f]{4}|(?:[0-9A-Fa-f]{8}\s+){3,}[0-9A-Fa-f]{8})\s*$')
 
 ENC_RE = re.compile(r'\bENC\s+(?!<masked)[A-Za-z0-9+/=]{8,}')
 # crypt ($1$ $5$ $6$ $y$ $2b$, Cisco type 8/9 $8$ $9$), Junos $9$, Comware $c$ $h$
@@ -43,7 +47,7 @@ AUTH_HEADER_RE = re.compile(
 JSON_BASE_KEYS = frozenset({
     'password', 'passwd', 'secret', 'psk', 'pre-shared-key', 'preshared-key', 'passphrase',
     'private-key', 'private_key', 'token', 'api-key', 'api_key', 'apikey', 'access_token',
-    'refresh_token', 'client_secret', 'client-secret', 'shared-secret', 'community',
+    'refresh_token', 'client_secret', 'client-secret', 'shared-secret',
     'ciphertext', 'session_key', 'auth-password', 'priv-password', 'key-string'})
 JSON_SECRET_SUFFIXES = ('-password', '_password', '-passwd', '-pwd', '-secret', '_secret',
                         '-token', '_token', '-psk', '_psk', '-private-key', '_private_key',
@@ -220,7 +224,7 @@ def variants(secret, min_len):
 # Shortest known credential that is checked. The CLI checks one device's own credentials, so 4
 # is affordable; the output net checks every device's in any text, where short values ("admin")
 # would mask ordinary output.
-MIN_KNOWN, MIN_KNOWN_NET = 4, 6
+MIN_KNOWN, MIN_KNOWN_NET, WORD_KNOWN = 4, 6, 6
 
 
 # ---------------------------------------------------------------------------------------------
@@ -254,7 +258,7 @@ def net_mask(text, known=(), counts=None):
     new = mask_families(new, counts)
     new = _sub_where(NET_B64_RE, lambda m: b64_suspicious(m.group(0)), lambda m: '<masked:b64>',
                      new, counts, 'b64')
-    return mask_known(new, known, counts, MIN_KNOWN_NET)
+    return mask_known(new, known_re(known, MIN_KNOWN_NET), counts)
 
 
 def _mask_ppk(text, counts):
@@ -270,12 +274,18 @@ def _mask_ppk(text, counts):
     return text
 
 
-def mask_known(text, known, counts, min_len=MIN_KNOWN):
-    for k in known:
-        if len(k.strip()) < min_len:
-            continue
-        for v in variants(k.strip(), min_len):
-            if v in text:
-                text = text.replace(v, '<masked:known>')
-                counts['known'] += 1
-    return text
+def known_re(known, min_len=MIN_KNOWN):
+    """One pattern for the known credentials and their encodings, or None. A value shorter than
+    WORD_KNOWN matches only as a whole word: `test` is not found in `latest`."""
+    vs = {v for k in known if k and len(k.strip()) >= min_len for v in variants(k.strip(), min_len)}
+    if not vs:
+        return None
+    return re.compile('|'.join(
+        re.escape(v) if len(v) >= WORD_KNOWN else rf'(?<![A-Za-z0-9]){re.escape(v)}(?![A-Za-z0-9])'
+        for v in sorted(vs, key=len, reverse=True)))
+
+
+def mask_known(text, rx, counts):
+    if rx is None:
+        return text
+    return _sub(rx, '<masked:known>', text, counts, 'known')

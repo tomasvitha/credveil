@@ -27,9 +27,9 @@ between you and the device:
 
 - **You never hold a credential.** credveil reads the password/token files named in the
   inventory and hands them to plink/ssh/curl through files, not argv. You work with an alias.
-- **Output is masked before it is printed.** Fail-closed: if a known credential appears in the
-  output, or masking crashes, credveil prints nothing and exits 90/91. Report it, never route
-  around it.
+- **Output is masked before it is printed.** Fail-closed: if a known credential survives the
+  masking rules, or masking crashes, credveil prints nothing and exits 90/91. Report it, never
+  route around it.
 - **Goal: best-effort, low friction.** Fewer secrets reaching the model, without getting in the
   way of troubleshooting. Over-masking and needless blocks count as bugs too.
 
@@ -122,7 +122,14 @@ python3 "$N" vendors                                                   # vendor 
   operator's rules.
 
 **Scope: credentials and certificates only.** IPs, hostnames, MACs, serials, SPIs, user and
-group names stay: troubleshooting needs them.
+group names stay: troubleshooting needs them. So do BGP communities, key ids and the state lines
+of routing, interface and VPN output (`tests/test_operational.py` holds the shapes that must come
+out unchanged). SNMP v1/v2c community names are masked on lines that name SNMP (`snmp-server
+community …`, `set snmp community …`); in `show` output and Junos curly blocks they pass.
+
+**A piece of a config has no header to recognise it by**, so the output net gives it only the
+unambiguous rules: plain-text passwords and PSKs in it pass. Read raw exports and their excerpts
+through `credveil mask --vendor …`, never with Read or grep.
 
 ## The hooks
 
@@ -140,8 +147,8 @@ change such a file with Edit only; a Write built from the masked view would stor
 
 ## When something is wrong
 
-- A secret got through, or masking ate diagnostic content → add a case to
-  `tests/test_corpus.py` (synthetic value, the real output shape), then fix the vendor pack
+- A secret got through → add a case to `tests/test_corpus.py`; masking ate diagnostic content →
+  add the lines to `tests/test_operational.py` (synthetic values, the real output shape). Then fix the vendor pack
   in `credveil/packs/`. Not fixable now → log it in `docs/false-positives.md` and carry on.
 - A new system (another vendor, an API, a shell) → one new file in `credveil/packs/`; see
   `docs/extending.md`.

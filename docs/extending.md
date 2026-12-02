@@ -38,7 +38,7 @@ known credentials.
 
 | Block | For | Data you give it |
 |---|---|---|
-| `KeywordRules` | `keyword [type] value` CLIs | secret words, type tokens, `not_after`, `needs_next`, free-text line prefixes |
+| `KeywordRules` | `keyword [type] value` CLIs | secret words, type tokens, `not_after`, `needs_next`, `after_prefix`, `id_words`, `not_values` (status prose), free-text line prefixes |
 | `AssignRules` | `key=value`, `key: value` | key names, suffixes, substrings, exceptions, separators |
 | `TableMasker` | aligned tables with a secret column | column titles |
 | `RegexRule` | one positional form nothing else expresses | a pattern and the group to mask |
@@ -49,7 +49,10 @@ function on the pack.
 
 ## Tests come first
 
-Add the output shape to `tests/test_corpus.py`. Write the secret that must go into `LEAKS`
+Operational output that must come out byte-identical (routing, interface and state tables) goes
+into `tests/test_operational.py`; write it before the secret words, because a keyword such as
+`key` or `community` also appears in every `show` output. Add the output shape with a secret to
+`tests/test_corpus.py`. Write the secret that must go into `LEAKS`
 and the diagnostic text that must stay into `keep`; a harmless line that must come out
 byte-identical goes into `UNCHANGED`. Use synthetic values and the real command's shape, and
 name the command in `source`. Then write the rule, and run `python3 -m unittest discover tests`.

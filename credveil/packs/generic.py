@@ -9,7 +9,7 @@ from . import Pack, register
 
 PARAMS = AssignRules(
     keys=frozenset({'password', 'passwd', 'pwd', 'secret', 'token', 'psk', 'passphrase',
-                    'community', 'apikey', 'api_key', 'api-key', 'private_key', 'private-key'}),
+                    'apikey', 'api_key', 'api-key', 'private_key', 'private-key'}),
     contains=('password', 'passwd', 'secret', 'token', 'psk', 'api_key', 'apikey', 'api-key',
               'private_key', 'private-key', 'passphrase', 'credential'),
     not_secret=frozenset({'token_type', 'tokens', 'secret_name', 'password_file', 'token_file',

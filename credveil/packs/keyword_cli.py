@@ -20,7 +20,8 @@ WORDS = KeywordRules(
     type_tokens=frozenset({
         '0', '3', '4', '5', '6', '7', '8', '9', '128', '192', '256', 'ciphertext', 'plaintext',
         'encrypted', 'hash', 'cipher', 'simple', 'irreversible-cipher', 'ascii', 'ascii-text',
-        'hex', 'hexadecimal', 'unencrypted', 'local', 'remote'} | HASH_ALGOS),
+        'hex', 'hexadecimal', 'unencrypted', 'local', 'remote', 'plain',
+        'read', 'write'} | HASH_ALGOS),      # Comware `community read [cipher] <name>`
     not_after={
         'key': {'chain', 'config-key', 'exchange', 'generate', 'pair', 'rsa', 'ec', 'zeroize',
                 'storage', 'source', 'id', 'timeout', 'recovery', 'type', 'string', 'mypubkey',
@@ -28,8 +29,17 @@ WORDS = KeywordRules(
         'password': {'manager', 'operator', 'complexity', 'encryption', 'policy', 'minimum-length',
                      'history', 'aging', 'recovery', 'all', 'port-access', 'include-credentials'},
         'pre-shared-key': {'address', 'hostname'},
-        'community': {'read', 'write'},            # Comware `community read cipher <hash>`
+        'authentication-mode': {'scheme', 'none', 'password'},     # Comware line/VTY login mode
     },
+    # `community` is a secret only in SNMP statements. Everywhere else it is a BGP community, which
+    # routing work has to read; SNMP `show` output (`Community name: …`) passes for the same reason.
+    after_prefix={'community': 'snmp'},
+    id_words=frozenset({'key', 'md5'}),
+    not_values=frozenset({
+        'is', 'are', 'was', 'not', 'no', 'none', 'of', 'for', 'to', 'the', 'and', 'or', 'on', 'in',
+        'with', 'required', 'configured', 'enabled', 'disabled', 'id', 'size', 'length', 'attribute',
+        'authentication', 'encryption', 'change', 'changed', 'expired', 'expires', 'never', 'failed',
+        'mismatch', 'timeout', 'retries', 'methods', 'group', '--'}),
     # `auth`/`priv` name a secret only in SNMPv3 form: `auth sha <pw>`, `priv aes 128 <pw>`
     needs_next={'auth': HASH_ALGOS, 'priv': HASH_ALGOS},
     skip_prefixes=('description', 'remark', 'alias'),
@@ -48,7 +58,7 @@ RULES = (
 )
 JUNOS_SECRET_DATA = '## SECRET-DATA'
 TABLE_COLUMNS = ('preshared key', 'pre-shared key', 'psk', 'password', 'secret', 'shared secret',
-                 'key string', 'community', 'community name')
+                 'key string')
 
 
 class Lines:
