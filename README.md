@@ -81,8 +81,10 @@ Adding a vendor, an API or a shell: [docs/extending.md](docs/extending.md).
 
 ## Limits
 
-- The output net cannot rewrite the output of a Bash command that exits non-zero (Claude Code
-  limit). Output through `credveil` itself is always masked.
+- Claude Code lets no hook rewrite the output of a failed call. While a session is on, credveil
+  therefore ends every Bash call with `[credveil: exit code N]`, so a failing one returns as output,
+  which the net masks. A command with a top-level `exit`, one that times out or is interrupted,
+  and the PowerShell tool, are not covered. Output through `credveil` itself is always masked.
 - Live-verified on FortiOS (FortiGate 100F, 7.4.13). The other vendors are verified against
   synthetic output shapes only. Several commands in one SSH exec are verified on FortiOS only.
 - REST profiles: FortiOS. Others need a pack with an `ApiProfile`.

@@ -82,7 +82,17 @@ session, and the session's switch decides what they do:
   `post` returns at once. No friction for unrelated work.
 - **From the session's first use of credveil** (the skill, typed or invoked, or a credveil
   command): `pre` also blocks direct `ssh`/`curl`/… to inventory devices and `post` masks secrets
-  in tool output. Settings hooks survive resume and `/clear` and run for subagents too.
+  in tool output. Every Bash call then ends with `[credveil: exit code N]`: `pre` appends an
+  `echo` of the exit code, because Claude Code lets a hook mask only calls that succeed.
+
+That appended `echo` passes Claude Code's permission check only with its own allow rule (auto
+mode aside). Add it to the same file; the text must match exactly:
+
+```json
+{"permissions": {"allow": ["Bash(echo \"[credveil: exit code $?]\")"]}}
+```
+
+Without it, every Bash call of a session that is on asks for approval of that `echo`. Settings hooks survive resume and `/clear` and run for subagents too.
 
 A machine wired by an older version has only `pre home`: it keeps working as `pre`, but the output
 net and the typed switch are missing until the other two entries are added. Update the clone

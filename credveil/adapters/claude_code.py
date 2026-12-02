@@ -11,7 +11,12 @@ then also no direct device access, and the output net. Nothing turns the home sc
 
 pre: exit 2 with the reason on stderr blocks the call (Claude Code's contract).
 post: prints `hookSpecificOutput.updatedToolOutput`. The output of a Bash command that exits
-non-zero goes to PostToolUseFailure, which cannot be rewritten: that path is not covered.
+non-zero goes to PostToolUseFailure, which cannot be rewritten. So while the session is on, pre
+appends EXIT_NOTE to every Bash command: the call then ends with `[credveil: exit code N]` and
+status 0, and a failure's output takes the same path through the net as any other. A plain
+appended command is the one shape Claude Code's permission check accepts (it refuses `trap` and
+`{ … }` groups), and it needs the allow rule from INSTALL.md step 3 outside auto mode. Not
+covered: a top-level `exit`, a timeout or interrupt, and the PowerShell tool.
 Any internal error fails open, except that a Bash-shaped output is withheld.
 """
 import json
@@ -24,6 +29,7 @@ SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 PACKAGE_DIR = os.path.normcase(os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
 PYTHONS = ('python', 'python3', 'py')
+EXIT_NOTE = '\necho "[credveil: exit code $?]"'     # INSTALL.md carries this exact text as an allow rule
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
               'credveil cannot do what is needed.')
@@ -96,6 +102,11 @@ def pre():
     if why:
         print(f'Blocked by the credveil guard: {why}. {BLOCK_HINT}', file=sys.stderr)
         return 2
+    ti = data.get('tool_input') or {}
+    cmd = ti.get('command')
+    if scope == 'full' and data.get('tool_name') == 'Bash' and isinstance(cmd, str) and not cmd.endswith(EXIT_NOTE):
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
+                                                 'updatedInput': dict(ti, command=cmd + EXIT_NOTE)}}))
     return 0
 
 

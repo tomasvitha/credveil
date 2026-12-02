@@ -5,6 +5,7 @@ Run from the repo root: python -m unittest discover tests
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,15 @@ class Switch(Base):
                            capture_output=True, text=True, timeout=30)
         return p.returncode, p.stdout
 
+    def rewritten(self, tool, cmd):
+        """The command the pre hook hands back, or None when it leaves the call alone."""
+        out = self.hook(['pre'], {'tool_name': tool, 'tool_input': {'command': cmd, 'description': 'd'}})[1]
+        if not out.strip():
+            return None
+        ti = json.loads(out)['hookSpecificOutput']['updatedInput']
+        self.assertEqual(ti['description'], 'd')
+        return ti['command']
+
     def bash(self, cmd):
         return self.hook(['pre'], {'tool_name': 'Bash', 'tool_input': {'command': cmd}})[0]
 
@@ -108,6 +118,25 @@ class Switch(Base):
                 os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
                 self.hook(['pre'], payload)
                 self.assertEqual(self.ssh(), 0)
+
+    def test_failing_command_comes_back_as_output_while_on(self):
+        self.assertIsNone(self.rewritten('Bash', 'false'))              # never used credveil: untouched
+        self.use()
+        self.assertIsNone(self.rewritten('PowerShell', 'exit 3'))
+        for cmd, tail in (("sh -c 'echo out; echo err >&2; exit 3'", 'out\nerr\n[credveil: exit code 3]\n'),
+                          ('echo fine', 'fine\n[credveil: exit code 0]\n'),
+                          ('echo a; false', 'a\n[credveil: exit code 1]\n'),
+                          ("cat <<'EOF'\nbody\nEOF", 'body\n[credveil: exit code 0]\n'),
+                          ('false  # a comment', '[credveil: exit code 1]\n')):
+            with self.subTest(cmd):
+                new = self.rewritten('Bash', cmd)
+                self.assertTrue(new.startswith(cmd))
+                self.assertIsNone(self.rewritten('Bash', new))           # a second hook does not stack it
+                p = subprocess.run([shutil.which('bash'), '-c', new], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, timeout=30)
+                self.assertEqual((p.returncode, p.stdout), (0, tail))
+        self.typed('off')
+        self.assertIsNone(self.rewritten('Bash', 'false'))
 
     def test_typed_command_is_a_first_use_too(self):
         for args in ('status', 'check ospf on fw1'):

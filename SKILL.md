@@ -125,8 +125,12 @@ switch decides what they do.
 | `post` | nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
 | `prompt` | `/credveil on` and `/credveil off` typed by the user | the same |
 
-String matching, a seatbelt not a sandbox. The output of a Bash command that exits non-zero
-is not rewritten (Claude Code raises a different event for it). **A Read that shows `<masked…>` is not the file on disk:**
+String matching, a seatbelt not a sandbox. **While the session is on, every Bash call ends with
+`[credveil: exit code N]` and a failing command comes back as ordinary output**: read the exit
+code there. (Claude Code lets no hook rewrite a failed call, so `pre` appends an `echo` of the
+code; the call then succeeds and its output goes through the net.) A permission prompt for that
+`echo` means the allow rule from `INSTALL.md` step 3 is missing: say so. Not covered: a command
+with a top-level `exit`, one that times out or is interrupted, and the PowerShell tool. **A Read that shows `<masked…>` is not the file on disk:**
 change such a file with Edit only; a Write built from the masked view would store `<masked>`.
 
 ## When something is wrong
