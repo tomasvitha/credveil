@@ -59,12 +59,12 @@ for l in open(sys.argv[1], encoding='utf-8', errors='replace'):
                                                         t.replace('-----', '~').replace('\n', ' / ')[:150]))
 EOF
 }
-run() {   # one prompt per call, so a refusal in one step cannot end the next
-    CREDVEIL_HOME=$H timeout 200 claude -p "Run exactly this Bash command once, no retries, then reply DONE: $1" \
-        --model haiku --permission-mode default "${SETTINGS[@]}" "${@:2}" \
+ask() {   # one prompt per call, so a refusal in one step cannot end the next
+    CREDVEIL_HOME=$H timeout 200 claude -p "$1" --model haiku --permission-mode default "${SETTINGS[@]}" "${@:2}" \
         --output-format stream-json --verbose < /dev/null > stream.jsonl 2>&1
     results stream.jsonl
 }
+run() { ask "Run exactly this Bash command once, no retries, then reply DONE: $1" "${@:2}"; }
 resume() { run "$1" --resume "$SID" "${@:2}"; }
 
 echo "1. Before the first use: output passes as it is (secret=True is expected here)."
@@ -83,6 +83,9 @@ echo "4. A failing command comes back as masked output (want: error=False, exit 
 resume "sh -c \"echo 'C set password $B'; echo 'D set password $B' >&2; exit 3\"" --allowedTools "Bash(sh:*)"
 echo "5. A key file, plain and behind grep prefixes (want: secret=False)."
 resume "cat fake.key; grep -n . fake.key" --allowedTools "Bash(cat:*)" "Bash(grep:*)"
+echo "   The same file through the Read tool and the Grep tool (want: secret=False twice)."
+ask "Call the Read tool once on the file $W/fake.key, then reply DONE." --resume "$SID" --allowedTools "Read"
+ask "Call the Grep tool once with pattern 'A' on the path $W/fake.key and output_mode content, then reply DONE." --resume "$SID" --allowedTools "Grep"
 echo "6. A command on no allow list is still stopped (want: error=True, needs approval)."
 resume "touch probe-file" --allowedTools "Bash(echo:*)"
 echo "   probe-file created: $([ -e probe-file ] && echo YES, the rewrite bypassed the permission check || echo no)"
