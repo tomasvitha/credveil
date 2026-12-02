@@ -8,6 +8,9 @@ a corpus case and a rule close the entry, move it to *Closed* as one line.
 Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `outnet`
 (PostToolUse), `cli` (tooling friction).
 
+Gaps that are open by decision, with their reasons, are in `README.md` § Known gaps; this file is
+for what was seen in use.
+
 ## Open
 
 ### `guard home` — a credential path named in a heredoc body blocks the command
@@ -20,6 +23,11 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 - `which` printing a Windows `PATH`: the `/c/Program Files/.../...` entry became `<masked:b64>`.
 - Cost: low, one unreadable directory name.
 - Fix idea: no base64 match inside a `:`-separated path list.
+
+### `generic` — an SSH key hash masked as `<hex:32>`
+- `key-hash ssh-rsa 0123…` (IOS `ip ssh pubkey-chain`) loses its 32-hex hash to the long-hex backstop.
+- Cost: low. It identifies a public key and is seldom compared by eye.
+- Fix idea: `key-hash` among the public-id labels that exempt the value after them.
 
 ### `generic` — FortiOS session `hash=` masked as `<hex:32>`
 - Seen in `diagnose sys session list`: `hash=0123…` (32 hex) becomes `<hex:32>`.
@@ -38,7 +46,10 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
   a variable, a prompt for another program): `policy.runs_credveil` reads what is run
   (`test_claude_code.UseDetection`). Not seen as a run: the whole command line kept in a variable,
   a shell function around it, a heredoc fed to `sh`.
-
+- `outnet` — a BEGIN line quoted in code or prose no longer hides what follows, and a key behind
+  `grep` prefixes is hidden whole: one engine handles blocks for both tiers (`test_mask.OneEngine`).
+- `outnet` — the output of a failing Bash command is masked while the session is on: `pre`
+  appends an `echo` of the exit code (`test_switch_onboard`). The PowerShell tool is not covered.
 - `pack cli` — BGP communities (`set community`, `match community`, `Community: …`), key ids
   (`key 1`), status prose (`No key configured`, `% Password required, …`) and Comware/IKE state
   tables pass unchanged; `community` is a secret word only in SNMP statements, and SNMP `show`
@@ -46,7 +57,6 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 - `generic` — `ae0 ae1 ae2` is no hexdump: 4+ groups of one width (`test_operational`).
 - `cli` — a login password stored in the config no longer withholds `show running-config`; the
   known-credential check runs after the rules, short values match as whole words (`test_cli`).
-
 - `generic` — a 32-hex SAML user id in `xauthuser` no longer masks; identity keys skip the
   backstops (`test_mask.Identity`).
 - `guard full` — a device name with "SSH" in a commit message no longer blocks; transports

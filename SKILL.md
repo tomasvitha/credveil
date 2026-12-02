@@ -31,11 +31,13 @@ subcommand of the CLI below.)
 
 - **The first use of credveil turns the guard on** for the session: this skill, typed or invoked,
   or any credveil command. The hooks do it, so there is nothing to run for it, and it holds
-  through resume and `/clear`, and for subagents.
+  through resume and for subagents. After `/clear`, run `status` again before touching a device.
 - **Off belongs to the user**: only `/credveil off` typed by them works, and only `/credveil on`
   typed by them undoes it. Asked in words to switch, answer with the command.
-- `NOT ON` after a `status` means the hooks are not wired on this machine (`INSTALL.md`, step 3):
-  say so, and until then read device output only through `run`/`get`/`mask`.
+- `NOT ON` after a `status` means the hooks did not see the command: they are not wired on this
+  machine (`INSTALL.md`, step 3), or credveil was run in a form they do not recognise (through a
+  shell function, a command line kept in a variable). Say so, and until it reads `ON` take device
+  output only through `run`/`get`/`mask`.
 - Off lifts the device-access block and the output net. Credential files stay unread and
   `run`/`get` still mask.
 
@@ -125,19 +127,25 @@ switch decides what they do.
 | `post` | nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
 | `prompt` | `/credveil on` and `/credveil off` typed by the user | the same |
 
-String matching, a seatbelt not a sandbox. **While the session is on, every Bash call ends with
-`[credveil: exit code N]` and a failing command comes back as ordinary output**: read the exit
-code there. (Claude Code lets no hook rewrite a failed call, so `pre` appends an `echo` of the
-code; the call then succeeds and its output goes through the net.) A permission prompt for that
-`echo` means the allow rule from `INSTALL.md` step 3 is missing: say so. Not covered: a command
-with a top-level `exit`, one that times out or is interrupted, and the PowerShell tool. **A Read that shows `<masked…>` is not the file on disk:**
-change such a file with Edit only; a Write built from the masked view would store `<masked>`.
+String matching, a seatbelt not a sandbox.
+
+- **While the session is on, every Bash call ends with `[credveil: exit code N]` and a failing
+  command comes back as ordinary output**: read the exit code there. (Claude Code lets no hook
+  rewrite a failed call, so `pre` appends an `echo` of the code; the call then succeeds and its
+  output goes through the net.) A permission prompt for that `echo` means the allow rule from
+  `INSTALL.md` step 3 is missing: say so.
+- **A Read that shows `<masked…>` is not the file on disk:** change such a file with Edit only; a
+  Write built from the masked view would store `<masked>`.
+- **What the hooks do not cover** is listed with its reasons in `README.md` § Known gaps (the
+  PowerShell tool on failure, commands that `exit` or time out, MCP terminals, devices outside the
+  inventory). Those are known: name the one you hit, do not work around it.
 
 ## When something is wrong
 
 - A secret got through → add a case to `tests/test_corpus.py`; masking ate diagnostic content →
-  add the lines to `tests/test_operational.py` (synthetic values, the real output shape). Then fix the vendor pack
-  in `credveil/packs/`. Not fixable now → log it in `docs/false-positives.md` and carry on.
+  add the lines to `tests/test_operational.py` (synthetic values, the real output shape). Then fix
+  the vendor pack in `credveil/packs/`, or the vendor-neutral table in `credveil/mask/generic.py`.
+  Not fixable now → log it in `docs/false-positives.md` and carry on.
 - A new system (another vendor, an API, a shell) → one new file in `credveil/packs/`; see
   `docs/extending.md`.
 

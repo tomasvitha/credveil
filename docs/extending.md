@@ -69,7 +69,9 @@ name the command in `source`. Then write the rule, and run `python3 -m unittest 
 
 ## Another agent runtime
 
-`credveil.policy` (guard decisions) and `credveil.mask.mask_any` (output net) know nothing
+`credveil.policy` (guard decisions, and `runs_credveil` for the session's first use),
+`credveil.switch` (the per-session state) and `credveil.mask.mask_any` (output net) know nothing
 about hooks. A new runtime needs one module next to `credveil/adapters/claude_code.py`: it
 reads the runtime's hook payload, maps its tool names to shell/read/search/write, and answers
-in that runtime's protocol.
+in that runtime's protocol. What the Claude Code adapter had to work around (a failed call cannot
+be rewritten, a changed command is checked for permission again) is in its docstring.
