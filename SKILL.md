@@ -105,7 +105,8 @@ EOF
 python3 "$N" run <alias> --global -c 'get system ha status'
 python3 "$N" get <alias> /api/v2/monitor/router/ipv4 --vdom Branch -p filter=type==ospf
 python3 "$N" mask --vendor fortios export.conf > export.masked.conf   # then read the masked copy
-python3 "$N" audit --vendor aos-cx raw1.cfg raw2.cfg                   # counts + line numbers only
+python3 "$N" mask --alias <alias> capture.log > capture.masked.log     # adds that device's own credentials
+python3 "$N" audit --vendor aos-cx raw1.cfg raw2.cfg                   # counts + line numbers only; --alias too
 python3 "$N" vendors                                                   # vendor names it knows
 ```
 

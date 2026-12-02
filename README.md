@@ -20,8 +20,9 @@ fixed the same way: a test case first, then the rule.
   keys, `ENC`, crypt hashes, auth headers, and long hex and base64 blobs. Credential families
   that need no context are masked wherever they appear: JWTs, platform tokens (GitHub, GitLab,
   Slack, Stripe, Google, AWS, OpenAI-style), password hashes (`$argon2…`, `pbkdf2_sha256$…`,
-  `$scrypt…`, LDAP `{SSHA}`/`{MD5}`) with the scheme kept, URL-safe (base64url) blobs, and
-  credentials in a URL's userinfo.
+  `$scrypt…`, LDAP `{SSHA}`/`{MD5}`) with the scheme kept. Device output and exports also get
+  URL-safe (base64url) blobs and the password in a URL's userinfo; the output net does not, it
+  sees too much source code and prose.
 - **Fail-closed.** If a known credential shows up in the output, or masking throws, nothing is
   printed and credveil exits 90/91. `mask --alias` carries the same rule: a capture is withheld
   rather than printed if one of that device's credentials survives.

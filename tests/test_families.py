@@ -9,6 +9,7 @@ Run from the repo root: python -m unittest discover tests
 import base64
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,6 +28,8 @@ GITLAB = 'glp' + 'at-' + 'xYz9AbCdEfGh12345678'
 SLACK = 'xox' + 'b-' + '123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx'
 STRIPE = 'sk' + '_live_' + '51H8YxKLMnOpQrStUvWxYzAbCdEfGhIjKlMnOp'
 GOOGLE = 'AI' + 'za' + 'SyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY'
+ANTHROPIC = 'sk' + '-ant-api03-' + '9fJ2kLmQ8xYzAbCdEfGhIjKlMnOpQrSt_UvWxYz0123'
+AWS_TEMP = 'AS' + 'IA' + 'IOSFODNN7EXAMPLE'
 AWS = 'AK' + 'IA' + 'IOSFODNN7EXAMPLE'
 OPENAI = 'sk' + '-' + '9fJ2kLmQ8xYzAbCdEfGhIjKlMnOpQrStUvWxYz0123'
 
@@ -39,6 +42,8 @@ TOKENS = (
     ('stripe', f'export STRIPE={STRIPE}', STRIPE),
     ('google', f'key {GOOGLE} used', GOOGLE),
     ('aws key id', f'aws_access_key_id = {AWS}', AWS),
+    ('aws temporary', f'id {AWS_TEMP}', AWS_TEMP),
+    ('anthropic style', f'client {ANTHROPIC}', ANTHROPIC),
     ('openai style', f'client {OPENAI}', OPENAI),
 )
 
@@ -48,6 +53,9 @@ HASHES = (
     ('django pbkdf2', 'value=pbkdf2_sha256$600000$saltsaltsalt$Kj8h2Lm9Qp0Rs1Tu2Vw3Xy4Za5Bc6D', 'Kj8h2Lm9Qp0Rs1', 'pbkdf2_sha256'),
     ('scrypt', 'value: $scrypt$ln=16,r=8,p=1$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG', 'RdescudvJCsgt3ub', 'scrypt'),
     ('ldap ssha', 'value: {SSHA}5en6G6MezRroT3XKqkdPOmY/BfQ=', '5en6G6MezRroT3XK', '{SSHA}'),
+    ('django scrypt', 'value: scrypt$saltsalt$16384$8$5$RdescudvJCsgt3ubbdWRWJTmaaJObG==', 'RdescudvJCsgt3ub', 'scrypt'),
+    ('passlib pbkdf2', 'value: $pbkdf2-sha256$29000$c2FsdHNhbHQ$Kj8h2Lm9Qp0Rs1Tu2Vw3Xy4Za5Bc6D', 'Kj8h2Lm9Qp0Rs1', 'pbkdf2-sha256'),
+    ('ldap ssha512', 'value: {SSHA512}' + 'Kj8h2Lm9' * 12 + '==', 'Kj8h2Lm9Kj8h', '{SSHA512}'),
     ('ldap md5', 'value: {MD5}X03MO1qnZdYdgyfeuILPmQ==', 'X03MO1qnZdYdgyfeu', '{MD5}'),
 )
 
@@ -103,8 +111,9 @@ class Urlsafe(unittest.TestCase):
                 self.assertNotIn('8fJ2kLmQ', out)
                 self.assertIn('<masked:b64>', out)
 
-    def test_net_masks_urlsafe_blob(self):
-        self.assertNotIn(URLSAFE, net_mask(f'session: {URLSAFE}\n'))
+    def test_net_leaves_urlsafe_blob(self):     # too close to long names for arbitrary text
+        line = f'session: {URLSAFE}\n'
+        self.assertEqual(net_mask(line), line)
 
     def test_standard_base64_still_masked(self):
         tok = base64.b64encode(b'PlantedRandomBlobXyz0123456789abcdefABCDEF').decode()
@@ -112,6 +121,25 @@ class Urlsafe(unittest.TestCase):
 
 
 class UrlUserinfo(unittest.TestCase):
+    def test_forms(self):
+        for url, secret, keep in (
+                ('ftp://u:p@ss@host/x', 'p@ss', '@host/x'), ('HTTPS://u:Pw1Secret@host', 'Pw1Secret', 'HTTPS://u:'),
+                ('https://:Tok3nOnly@host', 'Tok3nOnly', '@host'), ('https://u:12345@host', '12345', 'https://u:'),
+                ('{"url":"https://u:Pw1Secret@h","mail":"a@b"}', 'Pw1Secret', '"mail":"a@b"')):
+            for vendor in ('generic', 'cli', 'fortios', 'routeros'):
+                with self.subTest(f'{vendor}: {url}'):
+                    out = Masker(vendor).text(url)
+                    self.assertNotIn(secret, out)
+                    self.assertIn(keep, out)
+
+    def test_long_input_stays_linear(self):
+        # a quadratic rule takes minutes here; the bound is generous for a slow CI runner
+        for text in ('a.' * 100000 + ' ://', 'http://' * 30000, 'a:' * 100000 + '://', 'a://u:' + 'b' * 200000):
+            start = time.monotonic()
+            Masker('generic').text(text)
+            net_mask(text)
+            self.assertLess(time.monotonic() - start, 5)
+
     def test_password_in_url_masked_user_and_host_kept(self):
         line = 'GET https://api:p4ssw0rd-Secret@api.example.com/v1/x'
         out = Masker('generic').text(line)

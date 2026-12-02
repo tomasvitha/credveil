@@ -31,6 +31,10 @@ HEX0X_RE = re.compile(r'\b0x[0-9A-Fa-f]{16,}\b')       # NX-OS SNMPv3 localized 
 KEYHEX_RE = re.compile(r'\b((?:key|Key|KEY)=\d+\s+)[0-9A-Fa-f]{8,}')  # FortiOS tunnel list
 LONGHEX_RE = re.compile(r'(?<![0-9A-Za-z])[0-9A-Fa-f]{32,}(?![0-9A-Za-z])')
 B64_RE = re.compile(r'(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])')
+# Base64url: `-`/`_` are outside the standard alphabet. Long hyphenated names share its shape, so
+# only a token with an opaque run counts, and only here, not in the output net.
+B64URL_RE = re.compile(r'(?<![A-Za-z0-9+_-])[A-Za-z0-9_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])')
+_URLSAFE = re.compile(r'[-_]')
 AUTH_HEADER_RE = re.compile(
     r'(?i)\b((?:proxy-)?authorization\s*:\s*(?:bearer|basic|token|apikey)?\s*|'
     r'x-(?:api-key|auth-token|api-token)\s*:\s*)(?!<masked)\S+')
@@ -43,7 +47,7 @@ JSON_BASE_KEYS = frozenset({
     'ciphertext', 'session_key', 'auth-password', 'priv-password', 'key-string'})
 JSON_SECRET_SUFFIXES = ('-password', '_password', '-passwd', '-pwd', '-secret', '_secret',
                         '-token', '_token', '-psk', '_psk', '-private-key', '_private_key',
-                        '-access-key', '_access_key')
+                        'secret-access-key', 'secret_access_key', 'secretaccesskey')
 JSON_PAIR_RE = re.compile(r'("([A-Za-z0-9_.-]+)"\s*:\s*)"((?:[^"\\]|\\.)*)"')
 
 
@@ -115,70 +119,72 @@ def _backstop(rx, keep, s, counts, cat):
 # ---------------------------------------------------------------------------------------------
 # Credential families: the shape itself is the evidence, so no vendor context is needed
 # ---------------------------------------------------------------------------------------------
-# A JWT used to lose only its payload: `-`/`_` split it out of the base64 backstop, so the
-# header and the signature still reached the model. One token, one marker.
-# One alternation, one pass: a device export is masked line by line, so each extra rule is
-# another full scan of every line.
-_FAMILY_PATTERNS = (
-    ('jwt', 'jwt',
-     (r'(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
-      r'(?![A-Za-z0-9_-])')),
-    # Platform tokens: the issuer is in the prefix, which device output never produces otherwise.
-    ('github-token', 'github', r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
-    ('gitlab-token', 'gitlab', r'\bglpat-[A-Za-z0-9_-]{20,}'),
-    ('slack-token', 'slack', r'\bxox[abposr]-[A-Za-z0-9-]{10,}'),
-    ('stripe-key', 'stripe', r'\b[rs]k_live_[A-Za-z0-9]{20,}'),
-    ('google-key', 'google', r'\bAIza[0-9A-Za-z_-]{35}\b'),
-    ('aws-key-id', 'aws', r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'),
-    ('api-key', 'apikey', r'\bsk-[A-Za-z0-9_-]{32,}'),
-    # Password hashes: keep the scheme (it says what the system stores, not the password) and
-    # mask the digest. The `$` may be missing: Django and passlib store `pbkdf2_sha256$…` so.
-    ('hash', 'hash',
-     (r'(?<![A-Za-z0-9])\$?(?P<scheme>argon2(?:id|i|d)?|pbkdf2(?:[_-]sha(?:1|256|512))?|scrypt|'
-      r'bcrypt[_-]sha256)\$[^\s"\']{10,}')),
-    ('hash', 'ldap',
-     r'(?P<ldapscheme>\{(?:SSHA(?:256|512)?|SHA|SMD5|MD5|CRYPT)\})[A-Za-z0-9+/=.]{6,}'),
-    # Credentials in a URL's userinfo: `curl -v` prints them, and `-u` takes them.
-    ('url-userinfo', 'url', r'(?i:\b)(?P<urlpre>[a-z][a-z0-9+.-]*://[^\s/:@]+):[^\s/@]+@'),
+def _opaque(tok):
+    """True for a run of random characters, False for a long name made of short words."""
+    return any(len(part) >= 20 and b64_suspicious(part) for part in re.split(r'[-_=]', tok))
+
+
+_DIGEST = r'[A-Za-z0-9+/.]{16,}={0,2}'
+# name, marker, pattern. A pattern needs the whole structure (a digest, not only the scheme's
+# name): the output net runs these on source code and documentation too. `keep` groups stay.
+_FAMILIES = (
+    ('jwt', '<masked:jwt>',
+     r'(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+     r'(?![A-Za-z0-9_-])'),
+    ('github-token', '<masked:github-token>',
+     r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
+    ('gitlab-token', '<masked:gitlab-token>', r'\bglpat-[A-Za-z0-9_-]{20,}'),
+    ('slack-token', '<masked:slack-token>', r'\bxox[abposr]-[A-Za-z0-9-]{10,}'),
+    ('stripe-key', '<masked:stripe-key>', r'\b[rs]k_live_[A-Za-z0-9]{20,}'),
+    ('google-key', '<masked:google-key>', r'\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])'),
+    # AWS ids are base32; a name in capitals usually has a 0, 1, 8 or 9, or no digit at all
+    ('aws-key-id', '<masked:aws-key-id>', r'\b(?:AKIA|ASIA)(?=[A-Z]*[2-7])[A-Z2-7]{16}\b'),
+    ('api-key', '<masked:api-key>', r'(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}'),
+    # The scheme stays: it says what the system stores and is not the secret.
+    ('hash', '<masked:hash>',
+     r'(?<![A-Za-z0-9])(?P<keep1>\$?(?:argon2(?:id|i|d)|scrypt)\$)(?:v=\d+\$)?'
+     r'[a-z]+=\d+(?:,[a-z]+=\d+)*\$[A-Za-z0-9+/.]{4,}\$' + _DIGEST),
+    ('hash', '<masked:hash>',
+     r'(?<![A-Za-z0-9])(?P<keep2>\$?pbkdf2(?:[_-]sha(?:1|256|512))?\$)\d+\$'
+     r'[A-Za-z0-9+/._-]{4,}={0,2}\$' + _DIGEST),
+    ('hash', '<masked:hash>',
+     r'(?<![A-Za-z0-9])(?P<keep3>scrypt\$)[A-Za-z0-9]{4,}\$\d+\$\d+\$\d+\$' + _DIGEST),   # Django
+    # LDAP: the digest length is fixed by the scheme, salted forms carry at least 4 bytes more
+    ('hash', '<masked:hash>',
+     r'(?P<keep4>\{MD5\})[A-Za-z0-9+/]{22}==|(?P<keep5>\{SHA\})[A-Za-z0-9+/]{27}='
+     r'|(?P<keep6>\{SHA256\})[A-Za-z0-9+/]{43}=|(?P<keep7>\{SHA512\})[A-Za-z0-9+/]{86}=='
+     r'|(?P<keep8>\{(?:SMD5|SSHA(?:256|384|512)?)\})[A-Za-z0-9+/]{24,}={0,2}'),
 )
-FAMILY_RE = re.compile('|'.join(f'(?P<{name}>{pat})' for _, name, pat in _FAMILY_PATTERNS))
-# The alternation costs ~10 us a line and almost no device line carries one of these markers, so
-# a substring gate keeps the extra rules off the hot path (measured: 10 us -> 3 us per plain line).
-_FAMILY_HINTS = ('eyj', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_', 'glpat-', 'xox',
-                 'k_live_', 'aiza', 'akia', 'asia', 'sk-', '://', '$', 'pbkdf2', 'scrypt',
-                 'argon2', 'bcrypt_sha256', '{ssha', '{smd5', '{sha', '{md5', '{crypt')
+# One alternation, one pass: an export is masked line by line and each extra rule scans it again.
+_FAMILY_RE = re.compile('|'.join(f'(?P<f{i}>{f[2]})' for i, f in enumerate(_FAMILIES)))
+_KEEP = tuple(f'keep{i}' for i in range(1, 9))
+# Almost no device line carries a marker, so a substring test keeps the alternation off most lines.
+_FAMILY_HINTS = ('eyJ', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_', 'glpat-', 'xox',
+                 'k_live_', 'AIza', 'AKIA', 'ASIA', 'sk-', 'pbkdf2', 'scrypt', 'argon2',
+                 '{SSHA', '{SMD5', '{SHA', '{MD5')
 
 
-def mask_families(line, counts):
-    """Rules whose evidence is inside the token; they run before the broad backstops."""
-    low = line.lower()
-    if not any(h in low for h in _FAMILY_HINTS):
-        return line
+def mask_families(text, counts):
+    """Tokens and hashes recognisable on their own; they run before the broad backstops."""
+    if not any(h in text for h in _FAMILY_HINTS):
+        return text
 
     def repl(m):
-        whole = m.group(0)
-        if MASK in whole:                   # already masked: keep counts honest, do not double-wrap
-            return whole
-        for cat, name, _ in _FAMILY_PATTERNS:
-            if m.group(name) is not None:
-                counts[cat] += 1
-                if name == 'jwt':
-                    return '<masked:jwt>'
-                if name == 'hash':
-                    return m.group('scheme') + '$<masked:hash>'
-                if name == 'ldap':
-                    return m.group('ldapscheme') + '<masked:hash>'
-                if name == 'url':
-                    return m.group('urlpre') + ':<masked:url-password>@'
-                return f'<masked:{cat}>'
-        return whole
-    return FAMILY_RE.sub(repl, line)
+        cat, marker, _ = _FAMILIES[int(m.lastgroup[1:])]      # the outer group closes last
+        if cat == 'api-key' and not _opaque(m.group(0)):
+            return m.group(0)
+        counts[cat] += 1
+        keep = next((m.group(k) for k in _KEEP if m.group(k)), '') if cat == 'hash' else ''
+        return keep + marker
+    return _FAMILY_RE.sub(repl, text)
 
 
-def b64url_suspicious(tok):
-    """Base64url runs: `-`/`_` are exactly what the standard base64 backstop cannot see."""
-    core = tok.rstrip('=')
-    return ('-' in core or '_' in core) and b64_suspicious(core)
+# `scheme://user:password@host`. Not in the output net: source code and documentation are full of
+# templates. Quotes end the match, so compact JSON stays JSON; a value that starts like a template
+# or is a port followed by punctuation is not a password. The bounds keep it linear.
+URL_USERINFO_RE = re.compile(
+    r'(?<=[A-Za-z0-9]://)([^\s/:@"\'<>{}$\[\]]{0,64}:)'
+    r'(?![{<]|\$[A-Za-z_{(]|%[(s]|\d{1,5}[,;?#&|)\]])[^\s/"\'<>]{1,256}@')
 
 
 def mask_line(line, counts, json_keys=frozenset(), backstops=True):
@@ -190,12 +196,14 @@ def mask_line(line, counts, json_keys=frozenset(), backstops=True):
     line = _sub(KEYHEX_RE, lambda m: m.group(1) + MASK, line, counts, 'session-key')
     line = _sub(AUTH_HEADER_RE, lambda m: m.group(1) + MASK, line, counts, 'header')
     line = mask_families(line, counts)
+    line = _sub(URL_USERINFO_RE, lambda m: m.group(1) + '<masked:url-password>@', line, counts,
+                'url-userinfo')
     line = _sub_where(JSON_PAIR_RE, lambda m: json_key_is_secret(m.group(2), json_keys)
                       and m.group(3) and MASK not in m.group(3),
                       lambda m: m.group(1) + f'"{MASK}"', line, counts, 'json')
     if backstops:
         line = _backstop(LONGHEX_RE, lambda t: False, line, counts, 'hex')
-        line = _backstop(B64URL_RE, lambda t: not b64url_suspicious(t), line, counts, 'b64')
+        line = _backstop(B64URL_RE, lambda t: not (_URLSAFE.search(t) and _opaque(t)), line, counts, 'b64')
         if B64_RE.search(line):
             line = _backstop(B64_RE, lambda t: not b64_suspicious(t), line, counts, 'b64')
     return line
@@ -231,9 +239,6 @@ NET_RULES = (
     (KEYHEX_RE, lambda m: m.group(1) + MASK, 'session-key'),
 )
 NET_B64_RE = re.compile(r'(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{60,}={0,2}(?![A-Za-z0-9+/=])')
-# Base64url runs: `-`/`_` are outside the standard alphabet, so the rule above cannot see them
-# and a JWT or a URL-safe token used to pass whole (or lose only one segment to a fragment match).
-B64URL_RE = re.compile(r'(?<![A-Za-z0-9+_-])[A-Za-z0-9_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])')
 
 
 def net_mask(text, known=(), counts=None):
@@ -247,7 +252,6 @@ def net_mask(text, known=(), counts=None):
     for rx, repl, cat in NET_RULES:
         new = _sub(rx, repl, new, counts, cat)
     new = mask_families(new, counts)
-    new = _backstop(B64URL_RE, lambda t: not b64url_suspicious(t), new, counts, 'b64')
     new = _sub_where(NET_B64_RE, lambda m: b64_suspicious(m.group(0)), lambda m: '<masked:b64>',
                      new, counts, 'b64')
     return mask_known(new, known, counts, MIN_KNOWN_NET)

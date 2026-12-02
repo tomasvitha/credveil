@@ -132,9 +132,10 @@ def _mask_target(a):
     if not alias:
         return a.vendor or 'generic', ()
     inv = config.load()
-    if inv is None:
-        raise config.UsageError('no inventory to resolve --alias from')
     d = inv.device(alias)
+    missing = [k for k in ('password_file', 'token_file') if d.get(k) and not os.path.isfile(d[k])]
+    if missing:         # masking without the credentials that were asked for is not fail-closed
+        raise config.UsageError(f'{alias}: {", ".join(missing)} missing on disk')
     return a.vendor or d['vendor'], inv.known_secrets(alias)
 
 

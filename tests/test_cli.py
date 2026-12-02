@@ -200,6 +200,21 @@ class CliE2E(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertNotIn('Zm9vYmFy', out)
 
+    def test_mask_alias_refuses_when_a_credential_file_is_missing(self):
+        raw = os.path.join(self.tmp.name, 'capture.log')
+        with open(raw, 'w') as fh:
+            fh.write(f'banner {PW}\n')
+        inv = os.path.join(self.tmp.name, 'inventory.toml')
+        with open(inv) as fh:
+            text = fh.read()
+        with open(inv, 'w') as fh:
+            fh.write(text + '\n[device.gone]\nhost = "192.0.2.99"\nvendor = "fortios"\n'
+                            'password_file = "creds/absent.pw"\n')
+        for cmd in ('mask', 'audit'):
+            rc, out, err = self.run_cli(cmd, raw, '--alias', 'gone')
+            self.assertEqual((rc, out), (cli.EXIT_USAGE, ''))
+            self.assertIn('password_file missing', err)
+
     def test_mask_without_alias_consults_no_credentials(self):
         raw = os.path.join(self.tmp.name, 'capture.log')
         with open(raw, 'w') as fh:
