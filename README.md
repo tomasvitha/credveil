@@ -79,10 +79,13 @@ credveil/
   adapters/            hook protocol per agent runtime (claude_code.py)
 hooks/                 hook entry points
 tests/                 unit tests; test_corpus.py holds output shapes with a secret that must go,
-                       test_operational.py the routing and state output that must stay
+                       test_operational.py the routing and state output that must stay;
+                       e2e_hooks.sh drives the hooks in a live Claude Code session (by hand)
+scripts/               the CLI entry point; compare_masking.py, a revision against the working tree
 ```
 
-Adding a vendor, an API or a shell: [docs/extending.md](docs/extending.md).
+Adding a vendor, an API or a shell: [docs/extending.md](docs/extending.md). Changing credveil
+itself: [docs/developing.md](docs/developing.md).
 
 ## Known gaps
 
@@ -115,7 +118,7 @@ Friction and misses seen in use are queued in [docs/false-positives.md](docs/fal
 | The hook behaviour is verified on Claude Code 2.1.322, on Linux. Parts of it are not in its documentation: a hook changing a command without deciding its permission, and the permission check of the appended `echo`. | There is no other way to reach the output of a failed call. | If a release changes it, Bash calls of an on-session prompt or are refused; nothing leaks silently. `/credveil off` is the way out. |
 | The hooks have not been run in a live session on Windows; only the unit tests and the onboarding run there in CI. | No Windows machine in the development loop. | INSTALL.md step 3 has the check to run. |
 | Whether a session stays on after `/clear` is not verified; through resume it does. | `/clear` cannot be driven in a headless test. | Run `/credveil status` after a `/clear`. |
-| A Read of a file inside the credveil clone skips the output net. | Its own sources and test fixtures are full of planted secret shapes; masking them would make the tool unreadable to the agent that maintains it. | Keep nothing but the repository in that directory. |
+| A Read of a file inside a credveil checkout (the installed clone, a development clone, a worktree) skips the output net. | Its own sources and test fixtures are full of planted secret shapes; masking them would make the tool unreadable to the agent that maintains it. | Keep nothing but the repository in such a directory. |
 | A secret the user pastes into the chat has reached the provider. | Prompts are not filtered; the user would not see what was sent. | Rotate it. |
 
 **Scope**

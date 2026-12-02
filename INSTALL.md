@@ -168,7 +168,8 @@ git -C ~/.claude/skills/credveil pull
 ```
 
 Then compare `settings.json` with step 3. Do both in one go: the code and the entries belong
-together.
+together. The skill directory is live, so it only ever fast-forwards; changes to credveil are
+made in another checkout (`docs/developing.md`).
 
 | A machine wired before | Has | Needs |
 |---|---|---|

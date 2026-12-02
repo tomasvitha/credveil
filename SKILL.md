@@ -149,9 +149,11 @@ String matching, a seatbelt not a sandbox.
 - A new system (another vendor, an API, a shell) → one new file in `credveil/packs/`; see
   `docs/extending.md`.
 
-Done when every suite is green, run as its own command: `python3 -m unittest discover tests`
-from the skill directory. Every change behaves the same on Linux and Windows: cover both branches
-in `tests/test_ssh_parity.py`, and for `onboard` or the SSH transport wait for the CI job
-`onboard-e2e`, which runs one script against a real sshd on both.
+Changing credveil itself: read `docs/developing.md` first. The skill directory is live, so the
+work happens in another checkout, and it says what to run before a commit: the suite as its own
+command, `scripts/compare_masking.py` for a masking change (a loosened rule breaks no test),
+`tests/e2e_hooks.sh` for a hook change. Every change behaves the same on Linux and Windows:
+cover both branches in `tests/test_ssh_parity.py`, and for `onboard` or the SSH transport wait
+for the CI job `onboard-e2e`, which runs one script against a real sshd on both.
 
 Setup and wiring for a new machine or device: `INSTALL.md`.

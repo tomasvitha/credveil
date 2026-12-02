@@ -27,7 +27,6 @@ from .. import config, policy, switch
 
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
-PACKAGE_DIR = os.path.normcase(os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
 EXIT_NOTE = '\necho "[credveil: exit code $?]"'     # INSTALL.md carries this exact text as an allow rule
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
@@ -112,6 +111,18 @@ def _walk(obj, fn):
     return fn(obj) if isinstance(obj, str) else obj
 
 
+def in_checkout(path):
+    """Inside a credveil checkout: the installed one, a development clone, a worktree. Their
+    sources and fixtures are full of planted secret shapes the maintaining agent has to read."""
+    d = os.path.dirname(os.path.realpath(path))
+    while True:
+        if os.path.isfile(os.path.join(d, 'credveil', 'adapters', 'claude_code.py')):
+            return True
+        d, last = os.path.dirname(d), d
+        if d == last:
+            return False
+
+
 def post():
     try:
         data = json.load(sys.stdin)
@@ -126,7 +137,7 @@ def post():
         from ..mask import mask_any         # not needed by the other hooks, or while off
         if data.get('tool_name') in READ:
             fp = (data.get('tool_input') or {}).get('file_path') or ''
-            if os.path.normcase(os.path.realpath(fp)).startswith(PACKAGE_DIR + os.sep):
+            if in_checkout(fp):
                 return 0                       # credveil's own sources and test fixtures
         inv = config.load(required=False)
         known = inv.known_secrets() if inv else []

@@ -241,6 +241,16 @@ class OutNet(Base):
         resp = {'type': 'text', 'file': {'filePath': fp, 'content': 'ENC Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo'}}
         self.assertIsNone(self.post('Read', resp, {'file_path': fp}))
 
+    def test_any_checkout_is_skipped_and_nothing_else(self):
+        clone = tempfile.mkdtemp()                      # a development clone or a worktree
+        os.makedirs(os.path.join(clone, 'credveil', 'adapters'))
+        os.makedirs(os.path.join(clone, 'tests'))
+        open(os.path.join(clone, 'credveil', 'adapters', 'claude_code.py'), 'w').close()
+        for fp, skipped in ((os.path.join(clone, 'tests', 'test_mask.py'), True),
+                            (os.path.join(tempfile.mkdtemp(), 'credveil', 'export.conf'), False)):
+            resp = {'type': 'text', 'file': {'filePath': fp, 'content': 'ENC Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo'}}
+            self.assertEqual(self.post('Read', resp, {'file_path': fp}) is None, skipped, fp)
+
 
 if __name__ == '__main__':
     unittest.main()
