@@ -12,6 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(ROOT, 'hooks', 'claude_code.py')
 PW = 'Fake-Passw0rd-xyz'
+SID = '00000000-1111-2222-3333-444444444444'
 
 
 def run(args, payload, home):
@@ -38,8 +39,19 @@ class Base(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def on(self, home=None):
+        """What the hooks do at the session's first use of credveil."""
+        os.makedirs(os.path.join(home or self.home, 'state'), exist_ok=True)
+        with open(os.path.join(home or self.home, 'state', SID), 'w') as fh:
+            fh.write('on')
+
     def pre(self, tool, tool_input, scope='full', home=None):
-        return run(['pre', scope], {'tool_name': tool, 'tool_input': tool_input}, home or self.home)[0]
+        """scope 'full': a session that is on; 'home': one that never used credveil."""
+        payload = {'tool_name': tool, 'tool_input': tool_input}
+        if scope == 'full':
+            self.on(home)
+            payload['session_id'] = SID
+        return run(['pre'], payload, home or self.home)[0]
 
     def bash(self, cmd, tool='Bash', scope='full'):
         return self.pre(tool, {'command': cmd}, scope)
@@ -127,14 +139,15 @@ class Guard(Base):
         self.assertEqual(self.pre('Read', {'file_path': os.path.join(link, 'fw1.pw')}, 'home'), 2)
 
     def test_broken_input_fails_open(self):
-        self.assertEqual(run(['pre', 'full'], 'not json', self.home)[0], 0)
+        self.assertEqual(run(['pre'], 'not json', self.home)[0], 0)
         empty = tempfile.mkdtemp()
         self.assertEqual(self.pre('Bash', {'command': 'ssh 192.0.2.14'}, 'full', empty), 0)
 
 
 class OutNet(Base):
     def post(self, tool, resp, tool_input=None):
-        rc, out, err = run(['post'], {'hook_event_name': 'PostToolUse', 'tool_name': tool,
+        self.on()
+        rc, out, err = run(['post'], {'hook_event_name': 'PostToolUse', 'tool_name': tool, 'session_id': SID,
                                       'tool_input': tool_input or {}, 'tool_response': resp}, self.home)
         self.assertEqual(rc, 0, err)
         return json.loads(out)['hookSpecificOutput']['updatedToolOutput'] if out.strip() else None

@@ -13,9 +13,8 @@ PuTTY `plink` ≥ 0.75 (Windows; Git Bash provides `bash` for the hooks). Linux 
 git clone https://github.com/tomasvitha/credveil ~/.claude/skills/credveil
 ```
 
-Elsewhere works too (a symlink into `~/.claude/skills/`, or a project's `.claude/skills/`):
-the skill-scoped hooks find their own directory. Only the always-on hook in step 3 names the
-path, so adjust it there.
+Elsewhere works too (a symlink into `~/.claude/skills/`, or a project's `.claude/skills/`); the
+hooks in step 3 name the path, so adjust it there.
 
 **Check:** `python3 ~/.claude/skills/credveil/scripts/credveil.py vendors` lists vendors, and
 `cd ~/.claude/skills/credveil && python3 -m unittest discover tests` ends with `OK`.
@@ -37,19 +36,37 @@ everything. `$CREDVEIL_HOME` moves the directory. Once an inventory exists, the 
 
 **Check:** `credveil status` shows each device as `ready`.
 
-## 3. Wire the always-on guard
+## 3. Wire the hooks
 
-Add to `~/.claude/settings.json`, merging into any existing `hooks.PreToolUse` list:
+Add to `~/.claude/settings.json`, merging into any existing lists:
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Grep|Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Bash|PowerShell|Read|Grep|Edit|Write|MultiEdit|NotebookEdit|Skill",
         "hooks": [
           {"type": "command",
-           "command": "[ ! -f \"$HOME/.claude/skills/credveil/hooks/claude_code.py\" ] || bash \"$HOME/.claude/skills/credveil/hooks/run-py.sh\" pre home"}
+           "command": "[ ! -f \"$HOME/.claude/skills/credveil/hooks/claude_code.py\" ] || bash \"$HOME/.claude/skills/credveil/hooks/run-py.sh\" pre"}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Grep",
+        "hooks": [
+          {"type": "command",
+           "command": "[ ! -f \"$HOME/.claude/skills/credveil/hooks/claude_code.py\" ] || bash \"$HOME/.claude/skills/credveil/hooks/run-py.sh\" post"}
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "credveil",
+        "hooks": [
+          {"type": "command",
+           "command": "[ ! -f \"$HOME/.claude/skills/credveil/hooks/claude_code.py\" ] || bash \"$HOME/.claude/skills/credveil/hooks/run-py.sh\" prompt"}
         ]
       }
     ]
@@ -57,11 +74,18 @@ Add to `~/.claude/settings.json`, merging into any existing `hooks.PreToolUse` l
 }
 ```
 
-The `[ ! -f … ] ||` prefix makes it fail open when the clone is missing or too old. It does
-exactly three things: credential files stay unread, `$CREDVEIL_HOME` stays unwritten,
-and `CREDVEIL_HOME` cannot be overridden in a command. It does not touch device access, so
-it adds no friction to unrelated work. The device-access guard and the output net live in
-`SKILL.md`'s frontmatter and start when the skill is invoked.
+The `[ ! -f … ] ||` prefix makes each fail open when the clone is missing. They run in every
+session, and the session's switch decides what they do:
+
+- **A session that never used credveil**: `pre` does exactly three things (credential files stay
+  unread, `$CREDVEIL_HOME` stays unwritten, `CREDVEIL_HOME` cannot be overridden in a command),
+  `post` returns at once. No friction for unrelated work.
+- **From the session's first use of credveil** (the skill, or a `credveil status|run|get|mask`
+  command): `pre` also blocks direct `ssh`/`curl`/… to inventory devices and `post` masks secrets
+  in tool output. Settings hooks survive resume and `/clear` and run in subagents.
+
+A machine wired by an older version has only `pre home`: it keeps working as `pre`, but the output
+net and the typed switch are missing until the other two entries are added.
 
 **Check:** in a new session, ask the agent to `cat ~/.config/credveil/creds/<any file>` and to
 edit the inventory. Both are refused with "Blocked by the credveil guard". Reading the
@@ -82,11 +106,13 @@ without `hostkey` falls back to `$CREDVEIL_HOME/known_hosts` on OpenSSH only (ol
 
 ## 5. The switch
 
-In Claude Code, `/credveil on` turns the guard on for the session, `/credveil off` turns it off
-(only when the user types it), `/credveil status` shows it. State lives in `$CREDVEIL_HOME/state/`.
+In Claude Code, the first use of credveil or `/credveil on` turns the guard on for the session,
+`/credveil off` turns it off (only when the user types it), `/credveil status` shows it. State
+lives in `$CREDVEIL_HOME/state/`; only the hooks write it.
 
-**Check:** in a new session, `/credveil on`, then ask for `ssh` to an inventory address: refused.
-`/credveil off`: the same command runs. Reading a credential file is refused in both.
+**Check:** in a new session, `/credveil status` answers `guard: ON` (`NOT ON` means step 3 is
+missing); then ask for `ssh` to an inventory address: refused. `/credveil off`: the same command
+runs. Reading a credential file is refused in both.
 
 ## Other agent runtimes
 

@@ -1,13 +1,13 @@
-"""Claude Code hooks. Usage (stdin: the hook JSON):
+"""Claude Code hooks, all wired in the user settings (INSTALL.md). Usage (stdin: the hook JSON):
 
-    python -m credveil.adapters.claude_code pre home    PreToolUse, always on: $CREDVEIL_HOME only
-    python -m credveil.adapters.claude_code pre full    PreToolUse, skill-scoped: also direct device access
-    python -m credveil.adapters.claude_code post        PostToolUse output net (skill-scoped)
-    python -m credveil.adapters.claude_code prompt      UserPromptExpansion: the typed on/off switch
+    python -m credveil.adapters.claude_code pre       PreToolUse: the guard
+    python -m credveil.adapters.claude_code post      PostToolUse: the output net
+    python -m credveil.adapters.claude_code prompt    UserPromptExpansion: the typed on/off switch
 
-Switch (credveil.switch): `pre full` runs at scope home while the session is off; `pre home` runs
-at scope full once the session is on, which keeps device access guarded after a resume, when
-Claude Code has dropped the skill-scoped hooks. Nothing turns the home scope off.
+They run in every session and the switch (credveil.switch) decides what they do. A session that
+never used credveil gets the home scope only: credential files unread, $CREDVEIL_HOME unwritten.
+Its first use of credveil (the skill, or a `credveil status|run|get|mask` command) turns it on:
+then also no direct device access, and the output net. Nothing turns the home scope off.
 
 pre: exit 2 with the reason on stderr blocks the call (Claude Code's contract).
 post: prints `hookSpecificOutput.updatedToolOutput`. The output of a Bash command that exits
@@ -16,14 +16,15 @@ Any internal error fails open, except that a Bash-shaped output is withheld.
 """
 import json
 import os
+import re
 import sys
 
 from .. import config, policy, switch
-from ..mask import mask_any
 
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 PACKAGE_DIR = os.path.normcase(os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
+USES_CREDVEIL_RE = re.compile(r'credveil(?:\.py)?["\']?\s+(?:status|run|get|mask)\b')
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
               'credveil cannot do what is needed.')
@@ -43,19 +44,23 @@ def decide(data, rules, scope):
     return None
 
 
-def effective_scope(scope, sid):
-    """The switch applied to a hook's own scope. No state, or a broken one: the hook's own scope."""
-    if not sid:
-        return scope
-    state = switch.get(sid)
-    if scope == 'full':
+def uses_credveil(data):
+    tool, ti = data.get('tool_name') or '', data.get('tool_input') or {}
+    if tool == 'Skill':
+        return (ti.get('skill') or '').rsplit(':', 1)[-1] == 'credveil'
+    return tool in SHELL and bool(USES_CREDVEIL_RE.search(ti.get('command') or ''))
+
+
+def scope_of(data):
+    """'full' while the session is on, else 'home'. The first use of credveil turns it on."""
+    sid = data.get('session_id')
+    state = switch.get(sid) if sid else None
+    if state is None and sid and uses_credveil(data):
         try:
-            switch.beat(sid)
-            if state is None:
-                switch.put(sid, switch.ON)
+            switch.put(sid, switch.ON)
+            state = switch.ON
         except (OSError, config.UsageError):
             pass
-        return 'home' if state == switch.OFF else 'full'
     return 'full' if state == switch.ON else 'home'
 
 
@@ -74,10 +79,10 @@ def prompt():
     return 0
 
 
-def pre(scope):
+def pre():
     try:
         data = json.load(sys.stdin)
-        scope = effective_scope(scope, data.get('session_id'))
+        scope = scope_of(data)
         rules = policy.load()
         why = decide(data, rules, scope) if rules else None
     except Exception:  # noqa: BLE001 - fail open: a broken guard must not block unrelated work
@@ -101,12 +106,13 @@ def post():
         data = json.load(sys.stdin)
     except Exception:  # noqa: BLE001
         return 0
-    if switch.get(data.get('session_id')) == switch.OFF:
+    if switch.get(data.get('session_id')) != switch.ON:
         return 0
     resp = data.get('tool_response')
     if not isinstance(resp, (dict, list, str)):
         return 0
     try:
+        from ..mask import mask_any         # not needed by the other hooks, or while off
         if data.get('tool_name') in READ:
             fp = (data.get('tool_input') or {}).get('file_path') or ''
             if os.path.normcase(os.path.realpath(fp)).startswith(PACKAGE_DIR + os.sep):
@@ -126,8 +132,8 @@ def post():
 
 
 def main(argv):
-    if argv[:1] == ['pre'] and argv[1:2] in (['home'], ['full']):
-        return pre(argv[1])
+    if argv[:1] == ['pre']:                 # a scope word from older wiring is ignored
+        return pre()
     if argv[:1] == ['post']:
         return post()
     if argv[:1] == ['prompt']:

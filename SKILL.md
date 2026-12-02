@@ -1,22 +1,6 @@
 ---
 name: credveil
 description: "Credential guard for network devices (FortiGate, Cisco, Aruba, Comware, Junos, MikroTik): on/off switch for the session (`/credveil on|off|status`), masked access through `credveil run`/`get`, masking of exports and logs with `credveil mask`. Invoke before a live command on a network device, before reading a raw config export or device log, to set up access to a new device or customer environment, and when the credveil guard blocked a command. Offer it in one line, without invoking, when the conversation heads there: the user plans device troubleshooting, mentions a file with device credentials, or pastes device config or a device secret."
-hooks:
-  PreToolUse:
-    - matcher: "Bash|PowerShell|Read|Grep|Edit|Write|MultiEdit|NotebookEdit"
-      hooks:
-        - type: command
-          command: 'bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/credveil}/hooks/run-py.sh" pre full'
-  UserPromptExpansion:
-    - matcher: "credveil"
-      hooks:
-        - type: command
-          command: 'bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/credveil}/hooks/run-py.sh" prompt'
-  PostToolUse:
-    - matcher: "Bash|PowerShell|Read|Grep"
-      hooks:
-        - type: command
-          command: 'bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/credveil}/hooks/run-py.sh" post'
 ---
 
 # credveil — device access without secrets in the session
@@ -39,20 +23,19 @@ Arguments of this invocation: `$ARGUMENTS`
 
 | Argument | Do |
 |---|---|
-| `on` | run `on --session ${CLAUDE_SESSION_ID}`, reply with its guard line and the device count |
-| none, `off`, `status` | run `status --session ${CLAUDE_SESSION_ID}`, reply with the guard line and any device not `ready` |
+| none, `on`, `off`, `status` | run `status --session ${CLAUDE_SESSION_ID}`, reply with the guard line and any device not `ready` |
 | a task | `status` as above; mention the guard line only when it is not `ON`, then do the task |
 
-Without a task: one command and a reply of at most three lines, then stop. (`on` and
-`status` are subcommands of the CLI below.)
+Without a task: one command and a reply of at most three lines, then stop. (`status` is a
+subcommand of the CLI below.)
 
-- Invoking this skill turns the guard **on**, unless the user had turned it off in this session;
-  then run `on` only when they ask for it.
-- **Off belongs to the user**: only `/credveil off` typed by them works. Asked in words to turn it
-  off, answer with that command. If status still says ON after it, the session had not been on
-  before, so have them type it once more.
-- `PARTIAL` or `NOT RUNNING` means the output net is down, usually because the session was resumed:
-  invoke this skill again before touching a device. After any resume, do that first.
+- **The first use of credveil turns the guard on** for the session: invoking this skill, or a
+  `status`, `run`, `get` or `mask` command. The hooks do it, so there is nothing to run for it,
+  and it holds through resume and `/clear`, and in subagents.
+- **Off belongs to the user**: only `/credveil off` typed by them works, and only `/credveil on`
+  typed by them undoes it. Asked in words to switch, answer with the command.
+- `NOT ON` after a `status` means the hooks are not wired on this machine (`INSTALL.md`, step 3):
+  say so, and until then read device output only through `run`/`get`/`mask`.
 - Off lifts the device-access block and the output net. Credential files stay unread and
   `run`/`get` still mask.
 
@@ -133,16 +116,17 @@ through `credveil mask --vendor …`, never with Read or grep.
 
 ## The hooks
 
-| Hook | When | Does |
-|---|---|---|
-| `pre home` | always (wired in user settings, see INSTALL.md) | blocks reads of credential files, writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME`; once the session is on, also what `pre full` blocks, resumed sessions included |
-| `pre full` | from this skill's invocation, while on | also blocks ssh/plink/curl/… **in command position** to an inventory host |
-| `post` | from this skill's invocation, while on | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
-| `prompt` | from this skill's invocation | `/credveil on` and `/credveil off` typed by the user |
+All three are wired in the user settings (`INSTALL.md`, step 3) and run in every session; the
+switch decides what they do.
 
-Claude Code drops the last three on resume and `/clear`. String matching, a seatbelt not a
-sandbox. The output of a Bash command that exits non-zero
-is not rewritten (Claude Code limit). **A Read that shows `<masked…>` is not the file on disk:**
+| Hook | Session never used credveil, or off | Session on |
+|---|---|---|
+| `pre` | blocks reads of credential files, writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME` | also blocks ssh/plink/curl/… **in command position** to an inventory host |
+| `post` | nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
+| `prompt` | `/credveil on` and `/credveil off` typed by the user | the same |
+
+String matching, a seatbelt not a sandbox. The output of a Bash command that exits non-zero
+is not rewritten (Claude Code raises a different event for it). **A Read that shows `<masked…>` is not the file on disk:**
 change such a file with Edit only; a Write built from the masked view would store `<masked>`.
 
 ## When something is wrong

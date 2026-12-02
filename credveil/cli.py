@@ -1,7 +1,6 @@
 """credveil - masked, credential-free access to network devices for agents.
 
     credveil status [--session ID]                  guard state, and which devices are ready
-    credveil on --session ID                        guard on (off: the user types /credveil off)
     credveil onboard [ALIAS=HOST ...] [--vendor V] [--user U] [--creds NAME | --key-file F] [--port N]
                                                     add devices; the operator runs it in a terminal
     credveil list                                   devices in the inventory (no secrets)
@@ -222,11 +221,6 @@ def cmd_status(a):
     return 0
 
 
-def cmd_on(a):
-    switch.put(a.session, switch.ON)
-    return cmd_status(a)
-
-
 def cmd_onboard(a):
     return onboard.run(a.devices, a.vendor, a.user, a.port, a.key_file, a.creds)
 
@@ -253,7 +247,6 @@ def parser():
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('list')
     sub.add_parser('status').add_argument('--session')
-    sub.add_parser('on').add_argument('--session', required=True)
     o = sub.add_parser('onboard')
     o.add_argument('devices', nargs='*', metavar='ALIAS=HOST')
     o.add_argument('--vendor')
@@ -286,7 +279,7 @@ def parser():
 
 
 COMMANDS = {'list': cmd_list, 'run': cmd_run, 'get': cmd_get, 'mask': cmd_mask, 'audit': cmd_audit,
-            'hostkey': cmd_hostkey, 'vendors': cmd_vendors, 'status': cmd_status, 'on': cmd_on,
+            'hostkey': cmd_hostkey, 'vendors': cmd_vendors, 'status': cmd_status,
             'onboard': cmd_onboard}
 
 

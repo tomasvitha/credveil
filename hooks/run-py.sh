@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run hooks/claude_code.py with a Python that works on this machine:
-#   sh run-py.sh pre home | pre full | post
+#   sh run-py.sh pre | post | prompt
 # Windows (Git Bash): `python` - `python3` there is the Microsoft Store stub.
 # No usable Python: exit 0 (fail open), so a missing Python never blocks unrelated work.
 script="$(dirname "$0")/claude_code.py"

@@ -63,8 +63,15 @@ class Switch(Base):
                            capture_output=True, text=True, timeout=30)
         return p.returncode, p.stdout
 
-    def ssh(self, scope):
-        return self.hook(['pre', scope], {'tool_name': 'Bash', 'tool_input': {'command': 'ssh ro@192.0.2.14'}})[0]
+    def bash(self, cmd):
+        return self.hook(['pre'], {'tool_name': 'Bash', 'tool_input': {'command': cmd}})[0]
+
+    def ssh(self):
+        return self.bash('ssh ro@192.0.2.14')
+
+    def use(self):
+        """The session's first use of credveil, as the pre hook sees it."""
+        return self.bash('python3 ~/.claude/skills/credveil/scripts/credveil.py status --session ' + SID)
 
     def typed(self, args, name='credveil', kind='slash_command'):
         return self.hook(['prompt'], {'expansion_type': kind, 'command_name': name, 'command_args': args})[0]
@@ -73,21 +80,40 @@ class Switch(Base):
         resp = {'stdout': 'login ' + PW, 'stderr': ''}
         return self.hook(['post'], {'tool_name': 'Bash', 'tool_input': {}, 'tool_response': resp})[1]
 
-    def test_skill_invocation_turns_the_session_on_and_resume_keeps_device_access_guarded(self):
-        self.assertEqual(self.ssh('home'), 0)          # never switched on: home scope stays out of the way
-        self.assertEqual(self.ssh('full'), 2)
-        self.assertEqual(self.ssh('home'), 2)          # skill hooks gone, the always-on hook takes over
+    def test_first_use_of_credveil_turns_the_session_on(self):
+        self.assertEqual((self.ssh(), self.net()), (0, ''))      # never used credveil: out of the way
+        self.assertEqual(self.use(), 0)
+        self.assertEqual(self.ssh(), 2)
+        self.assertNotIn(PW, self.net())
+
+    def test_what_counts_as_use(self):
+        for payload in ({'tool_name': 'Skill', 'tool_input': {'skill': 'credveil', 'args': 'status'}},
+                        {'tool_name': 'Skill', 'tool_input': {'skill': 'plugin:credveil'}},
+                        {'tool_name': 'Bash', 'tool_input': {'command': 'credveil run fw1 -c "get system status"'}},
+                        {'tool_name': 'PowerShell', 'tool_input': {'command': 'python "C:/x/credveil.py" mask a.conf'}}):
+            with self.subTest(payload):
+                os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
+                self.hook(['pre'], payload)
+                self.assertEqual(self.ssh(), 2)
+        for payload in ({'tool_name': 'Skill', 'tool_input': {'skill': 'other'}},
+                        {'tool_name': 'Bash', 'tool_input': {'command': 'python3 scripts/credveil.py vendors'}},
+                        {'tool_name': 'Bash', 'tool_input': {'command': 'cd credveil && git status'}},
+                        {'tool_name': 'Read', 'tool_input': {'file_path': '/x/credveil.py status'}}):
+            with self.subTest(payload):
+                os.path.exists(self.path('state', SID)) and os.remove(self.path('state', SID))
+                self.hook(['pre'], payload)
+                self.assertEqual(self.ssh(), 0)
 
     def test_typed_off_and_on(self):
-        self.assertEqual(self.ssh('full'), 2)
+        self.use()
         self.typed('off')
-        self.assertEqual((self.ssh('full'), self.ssh('home'), self.net()), (0, 0, ''))
+        self.assertEqual((self.ssh(), self.use(), self.ssh(), self.net()), (0, 0, 0, ''))   # use does not undo off
         self.typed(' ON ')
-        self.assertEqual((self.ssh('full'), self.ssh('home')), (2, 2))
+        self.assertEqual(self.ssh(), 2)
         self.assertNotIn(PW, self.net())
         self.typed('off')
         self.typed('')
-        self.assertEqual(self.ssh('full'), 2)
+        self.assertEqual(self.ssh(), 2)
 
     def test_off_keeps_credential_files_and_configuration_protected(self):
         self.typed('off')
@@ -95,44 +121,50 @@ class Switch(Base):
                          ('Read', {'file_path': self.path('creds', 'fw1.pw')}),
                          ('Write', {'file_path': self.path('state', SID)}),
                          ('Bash', {'command': f'echo off > {self.home}/state/{SID}'})):
-            self.assertEqual(self.hook(['pre', 'full'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
+            self.assertEqual(self.hook(['pre'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
 
     def test_agent_cannot_flip_the_state_while_on(self):
-        self.ssh('full')
+        self.use()
         for tool, ti in (('Write', {'file_path': self.path('state', SID)}),
                          ('Bash', {'command': f'echo off > {self.home}/state/{SID}'}),
                          ('Bash', {'command': f'rm {self.home}/state/{SID}'})):
-            self.assertEqual(self.hook(['pre', 'home'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
-        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-            cli.main(['off', '--session', SID])
+            self.assertEqual(self.hook(['pre'], {'tool_name': tool, 'tool_input': ti})[0], 2, ti)
+        for word in ('off', 'on'):                      # the switch has no CLI
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                cli.main([word, '--session', SID])
 
     def test_only_the_typed_credveil_command_switches(self):
-        self.ssh('full')
+        self.use()
         self.typed('off', name='other')
         self.typed('off', kind='mcp_prompt')
         self.typed('off please')
-        self.assertEqual(self.ssh('full'), 2)
+        self.assertEqual(self.ssh(), 2)
         self.typed('off', name='plugin:credveil')
-        self.assertEqual(self.ssh('full'), 0)
+        self.assertEqual(self.ssh(), 0)
 
-    def test_broken_state_means_the_hooks_own_scope(self):
+    def test_broken_state_counts_as_never_switched(self):
         os.makedirs(self.path('state'))
         with open(self.path('state', SID), 'wb') as fh:
             fh.write(b'\xff\xfe')
-        self.assertEqual((self.ssh('home'), self.ssh('full')), (0, 2))
+        self.assertEqual(self.ssh(), 0)
+        self.use()
+        self.assertEqual(self.ssh(), 2)
+
+    def test_older_wiring_with_a_scope_word_still_runs(self):
+        self.use()
+        for scope in ('home', 'full'):
+            self.assertEqual(self.hook(['pre', scope], {'tool_name': 'Bash',
+                                                        'tool_input': {'command': 'ssh ro@192.0.2.14'}})[0], 2)
 
     def test_session_id_cannot_leave_the_state_folder(self):
         for sid in ('../x', 'a/b', '', None):
             with self.assertRaises(config.UsageError):
                 switch.put(sid, switch.ON)
-        self.assertEqual(self.cli('on', '--session', '../x')[0], 92)
 
     def test_status_lines(self):
         first = lambda: self.cli('status', '--session', SID)[1].splitlines()[0]  # noqa: E731
-        self.assertIn('NOT RUNNING', first())
-        self.cli('on', '--session', SID)
-        self.assertIn('PARTIAL', first())
-        self.ssh('full')
+        self.assertIn('NOT ON', first())                # no hook saw the command: not wired
+        self.use()
         self.assertEqual(first(), 'guard: ON')
         self.typed('off')
         self.assertIn('OFF', first())

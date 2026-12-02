@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code hook entry point: `claude_code.py pre home|full` or `claude_code.py post`."""
+"""Claude Code hook entry point: `claude_code.py pre|post|prompt`."""
 import os
 import sys
 

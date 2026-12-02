@@ -29,10 +29,10 @@ fixed the same way: a test case first, then the rule.
 - **Diagnostics stay intact.** IP addresses, hostnames, MACs, serials, SPIs and user names pass;
   tests pin that down.
 - **Seatbelts for Claude Code:**
-  - `/credveil on` and `/credveil off` switch the session; only the user can type it off.
   - An always-on guard keeps credential files unread and the inventory unwritten.
-  - While the skill is active, a second guard blocks direct `ssh`/`curl` to inventory devices.
-  - An output net masks secrets in any tool output.
+  - From a session's first use of credveil, it also blocks direct `ssh`/`curl` to inventory
+    devices, and an output net masks secrets in tool output; both hold through resume.
+  - `/credveil off` and `/credveil on` switch the session; only the user can type it off.
 
   These hooks use string matching, not a sandbox: they protect against an agent's mistakes and
   prompt injection, not against a determined adversary.
