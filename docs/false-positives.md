@@ -16,6 +16,11 @@ Layers: `pack <name>` or `generic` (masking), `guard home|full` (PreToolUse), `o
 - Cost: one blocked call and a reworded note.
 - Fix idea: drop heredoc bodies that feed no interpreter (`policy._code`) before the path match.
 
+### `outnet` — a long PATH entry masked as `<masked:b64>`
+- `which` printing a Windows `PATH`: the `/c/Program Files/.../...` entry became `<masked:b64>`.
+- Cost: low, one unreadable directory name.
+- Fix idea: no base64 match inside a `:`-separated path list.
+
 ### `generic` — FortiOS session `hash=` masked as `<hex:32>`
 - Seen in `diagnose sys session list`: `hash=0123…` (32 hex) becomes `<hex:32>`.
 - Cost: low. It is a session-table hash and seldom needed.

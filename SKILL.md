@@ -146,6 +146,8 @@ change such a file with Edit only; a Write built from the masked view would stor
   `docs/extending.md`.
 
 Done when every suite is green, run as its own command: `python3 -m unittest discover tests`
-from the skill directory.
+from the skill directory. Every change behaves the same on Linux and Windows: cover both branches
+in `tests/test_ssh_parity.py`, and for `onboard` or the SSH transport wait for the CI job
+`onboard-e2e`, which runs one script against a real sshd on both.
 
 Setup and wiring for a new machine or device: `INSTALL.md`.

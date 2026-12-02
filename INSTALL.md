@@ -76,7 +76,9 @@ SPKI hash `sha256//<base64>`:
 -pubin -outform der | openssl dgst -sha256 -binary | base64`.
 
 A changed SSH host key: `credveil hostkey <alias>`, verify it, then replace `hostkey` in the
-inventory (plink) or the line in `known_hosts` (OpenSSH).
+inventory. The pin works for plink and OpenSSH alike, so an inventory moves between Windows and
+Linux as it is, except `key_file`: plink needs a `.ppk`, OpenSSH an OpenSSH key. A device
+without `hostkey` falls back to `$CREDVEIL_HOME/known_hosts` on OpenSSH only (older inventories).
 
 ## 5. The switch
 

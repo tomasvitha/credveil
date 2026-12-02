@@ -168,13 +168,9 @@ class FakeConsole:
         return self.pw
 
 
-def scanner(plink=True, silent=()):
-    def scan(d):
-        if d['host'] in silent:
-            return SimpleNamespace(fingerprints=[], known_hosts='', pinned_in_inventory=plink)
-        return SimpleNamespace(fingerprints=['SHA256:' + d['alias']], pinned_in_inventory=plink,
-                               known_hosts='' if plink else f'{d["host"]} ssh-ed25519 AAAA\n')
-    return SimpleNamespace(scan=scan)
+def scanner(silent=(), ppk=False):
+    return SimpleNamespace(scan=lambda d: None if d['host'] in silent else ('ssh-ed25519', 'SHA256:' + d['alias']),
+                           wants_ppk=lambda: ppk)
 
 
 class Onboard(Base):
@@ -204,11 +200,30 @@ class Onboard(Base):
         self.assertEqual(self.run_it(con, []), 0)
         self.assertEqual(con.answers, [])
 
-    def test_openssh_pins_the_scanned_keys_in_known_hosts(self):
-        self.run_it(FakeConsole(['y', 'y']), self.TWO, scanner(plink=False), vendor='fortios', user='ro')
-        with open(self.path('known_hosts')) as fh:
-            self.assertEqual(fh.read(), '192.0.2.14 ssh-ed25519 AAAA\n192.0.2.15 ssh-ed25519 AAAA\n')
-        self.assertNotIn('hostkey', config.load(self.home).devices['fw1'])
+    def test_key_file_must_fit_the_ssh_client(self):
+        for ppk, head in ((False, b'-----BEGIN X-----'), (True, b'PuTTY-User-Key-File-3: x')):
+            key = self.path('key')
+            with open(key, 'wb') as fh:
+                fh.write(head)
+            kw = dict(vendor='fortios', user='ro', key_file=key)
+            with self.assertRaises(config.UsageError):
+                self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], scanner(ppk=not ppk), **kw)
+            self.assertFalse(os.path.exists(self.path('inventory.toml')))
+            self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], scanner(ppk=ppk), **kw)
+            self.assertEqual(config.load(self.home).devices['fw1']['key_file'], key)
+            os.remove(self.path('inventory.toml'))
+
+    def test_credential_names_mean_the_same_on_every_file_system(self):
+        self.write_inventory()
+        for name in ('FW1', 'nul', 'COM1'):
+            with self.assertRaises(config.UsageError):
+                self.run_it(FakeConsole(['y']), ['fw9=192.0.2.19'], vendor='fortios', user='ro', creds=name)
+
+    def test_bom_and_crlf_inventory_survives(self):
+        with open(self.path('inventory.toml'), 'wb') as fh:
+            fh.write(b'\xef\xbb\xbf' + INVENTORY.replace('\n', '\r\n').encode())
+        self.run_it(FakeConsole(['y']), ['fw9=192.0.2.19'], vendor='fortios', user='ro')
+        self.assertEqual(sorted(config.load(self.home).devices), ['fw1', 'fw9'])
 
     def test_unconfirmed_or_silent_device_is_left_out(self):
         con = FakeConsole(['n', 'y'])
@@ -241,8 +256,8 @@ class Onboard(Base):
             self.assertTrue(fh.read().startswith(INVENTORY))
 
     def test_odd_user_names_stay_valid_toml(self):
-        self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], vendor='fortios', user='DOM\\a "b"')
-        self.assertEqual(config.load(self.home).devices['fw1']['user'], 'DOM\\a "b"')
+        self.run_it(FakeConsole(['y']), ['fw1=192.0.2.14'], vendor='fortios', user='DOM\\a "b" \U0001F600')
+        self.assertEqual(config.load(self.home).devices['fw1']['user'], 'DOM\\a "b" \U0001F600')
 
     def test_refuses_without_a_terminal(self):
         p = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'credveil.py'), 'onboard', 'fw1=192.0.2.14',

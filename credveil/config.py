@@ -91,8 +91,8 @@ def load(base=None, required=True):
         if required:
             raise UsageError(f'no inventory at {path} (copy inventory.example.toml there)')
         return None
-    with open(path, 'rb') as fh:
-        raw = tomllib.load(fh)
+    with open(path, encoding='utf-8-sig', newline='') as fh:       # Notepad and PowerShell write a BOM
+        raw = tomllib.loads(fh.read())
     guard = raw.get('guard', {})
     return Inventory(home=base, devices=raw.get('device', {}),
                      guard_hosts=list(guard.get('hosts', [])), guard_protect=list(guard.get('protect', [])))

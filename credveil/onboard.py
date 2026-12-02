@@ -8,6 +8,7 @@ import getpass
 import json
 import os
 import re
+import shutil
 import sys
 import tomllib
 
@@ -15,6 +16,7 @@ from . import config, connectors, packs
 
 ALIAS_RE = re.compile(r'[A-Za-z0-9_-]+')
 HOST_RE = re.compile(r'[A-Za-z0-9.:_-]+')
+RESERVED = re.compile(r'(?i)con|prn|aux|nul|com\d|lpt\d')    # not file names on Windows, so nowhere
 
 
 class Console:
@@ -49,13 +51,13 @@ def parse_devices(specs):
 
 def block(alias, fields):
     # a JSON string is also a valid TOML basic string
-    lines = [f'{k} = {json.dumps(v)}' for k, v in fields.items()]
+    lines = [f'{k} = {json.dumps(v, ensure_ascii=False)}' for k, v in fields.items()]
     return f'[device.{alias}]\n' + '\n'.join(lines) + '\n'
 
 
 def _read(path):
     try:
-        with open(path, encoding='utf-8') as fh:
+        with open(path, encoding='utf-8-sig', newline='') as fh:
             return fh.read()
     except FileNotFoundError:
         return ''
@@ -66,9 +68,12 @@ def _line_end(text):
 
 
 def _replace(path, text):
+    path = os.path.realpath(path)                     # a symlinked inventory stays a symlink
     tmp = path + '.new'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as fh:
+    with open(tmp, 'w', encoding='utf-8', newline='') as fh:
         fh.write(text)
+    if os.path.exists(path):
+        shutil.copymode(path, tmp)
     os.replace(tmp, path)
 
 
@@ -76,6 +81,30 @@ def _write_secret(path, value):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8', newline='') as fh:
         fh.write(value)
+
+
+def _credential_file(home, name):
+    """Path for creds/<name>.pw. Same answer on every file system: names are one regardless of case."""
+    if not ALIAS_RE.fullmatch(name) or RESERVED.fullmatch(name):
+        raise config.UsageError(f'bad credential name {name!r}')
+    folder = os.path.join(home, 'creds')
+    for f in os.listdir(folder) if os.path.isdir(folder) else []:
+        if f.lower() == f'{name}.pw'.lower() and f != f'{name}.pw':
+            raise config.UsageError(f'creds/{f} exists and differs only in case; use that name or another')
+    return os.path.join(folder, f'{name}.pw')
+
+
+def _key_path(key_file):
+    path = os.path.abspath(os.path.expanduser(key_file))
+    if not os.path.isfile(path):
+        raise config.UsageError(f'no key file at {path}')
+    with open(path, 'rb') as fh:
+        ppk = fh.read(20).startswith(b'PuTTY-User-Key-File')
+    want = connectors.get('ssh').wants_ppk()
+    if ppk != want:
+        raise config.UsageError('the key must be in ' + ('PuTTY (.ppk)' if want else 'OpenSSH') +
+                                ' format here; convert it with puttygen')
+    return path
 
 
 def run(specs, vendor=None, user=None, port=22, key_file=None, creds=None, console=None):
@@ -103,17 +132,13 @@ def run(specs, vendor=None, user=None, port=22, key_file=None, creds=None, conso
     ssh = connectors.get('ssh')
     pins = {}
     for alias, host in devices.items():
-        scan = ssh.scan({'alias': alias, 'host': host, 'port': port})
-        if not scan.fingerprints:
+        key = ssh.scan({'alias': alias, 'host': host, 'port': port})
+        if not key:
             con.say(f'  {alias}: no answer from {host}, skipped')
             continue
-        if scan.pinned_in_inventory and len(scan.fingerprints) != 1:
-            con.say(f'  {alias}: {len(scan.fingerprints)} fingerprints, pin it by hand; skipped')
-            continue
-        for fp in scan.fingerprints:
-            con.say(f'  {alias}: {fp}')
+        con.say(f'  {alias}: {key[1]}  {key[0]}')
         if con.ask('  matches? [y/N] ').lower() in ('y', 'yes'):
-            pins[alias] = scan
+            pins[alias] = key[1]
         else:
             con.say(f'  {alias}: skipped')
     if not pins:
@@ -122,17 +147,12 @@ def run(specs, vendor=None, user=None, port=22, key_file=None, creds=None, conso
     con.say('3/4 Credential')
     fields, pw, pw_path = {}, None, None
     if key_file:
-        path = os.path.abspath(os.path.expanduser(key_file))
-        if not os.path.isfile(path):
-            raise config.UsageError(f'no key file at {path}')
-        fields['key_file'] = path
+        fields['key_file'] = _key_path(key_file)
         con.say('  SSH key, no password needed')
     else:
         name = creds or next(iter(pins))
-        if not ALIAS_RE.fullmatch(name):
-            raise config.UsageError(f'bad credential name {name!r}')
+        pw_path = _credential_file(home, name)
         fields['password_file'] = f'creds/{name}.pw'
-        pw_path = os.path.join(home, 'creds', f'{name}.pw')
         if os.path.exists(pw_path):
             con.say(f'  using the stored creds/{name}.pw')
         else:
@@ -142,22 +162,16 @@ def run(specs, vendor=None, user=None, port=22, key_file=None, creds=None, conso
 
     inv_path = os.path.join(home, 'inventory.toml')
     text = _read(inv_path)
-    for alias, scan in pins.items():
-        d = {'host': devices[alias], 'vendor': vendor, 'user': user, **fields}
+    for alias, pin in pins.items():
+        d = {'host': devices[alias], 'vendor': vendor, 'user': user, 'hostkey': pin, **fields}
         if port != 22:
             d['port'] = port
-        if scan.pinned_in_inventory:
-            d['hostkey'] = scan.fingerprints[0]
         text = _line_end(text) + ('\n' if text else '') + block(alias, d)
     tomllib.loads(text)                               # a broken result raises before any write
 
     os.makedirs(os.path.join(home, 'creds'), mode=0o700, exist_ok=True)
     if pw:
         _write_secret(pw_path, pw)
-    keys = ''.join(s.known_hosts for s in pins.values())
-    if keys:
-        kh = os.path.join(home, 'known_hosts')
-        _replace(kh, _line_end(_read(kh)) + keys)
     _replace(inv_path, text)
 
     con.say('4/4 Done: ' + ', '.join(pins))

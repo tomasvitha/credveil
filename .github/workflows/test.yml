@@ -13,3 +13,50 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -v tests
+
+  # The same script against a real sshd, in a real terminal, with the platform's own SSH client.
+  onboard-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: sshd and a throwaway account (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          pw="Aa1$(openssl rand -hex 12)"
+          echo "::add-mask::$pw"
+          sudo apt-get install -y -q openssh-server
+          sudo useradd -m -s /bin/bash cvprobe
+          echo "cvprobe:$pw" | sudo chpasswd
+          echo 'PasswordAuthentication yes' | sudo tee /etc/ssh/sshd_config.d/00-e2e.conf
+          sudo systemctl restart ssh
+          echo "CREDVEIL_E2E_USER=cvprobe" >> "$GITHUB_ENV"
+          echo "CREDVEIL_E2E_PW=$pw" >> "$GITHUB_ENV"
+          pip install ptyprocess
+      - name: sshd, plink and a throwaway account (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pw = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 20)
+          echo "::add-mask::$pw"
+          New-LocalUser cvprobe -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember Users cvprobe
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          }
+          # some images ship sshd limited to a group; the default config takes any local user
+          Start-Service sshd; Stop-Service sshd
+          $cfg = "$env:ProgramData\ssh\sshd_config"
+          (Get-Content $cfg) -replace '^\s*AllowGroups.*', '' | Set-Content $cfg
+          Start-Service sshd
+          choco install putty.portable -y --no-progress
+          "CREDVEIL_E2E_USER=cvprobe" >> $env:GITHUB_ENV
+          "CREDVEIL_E2E_PW=$pw" >> $env:GITHUB_ENV
+          pip install pywinpty
+      - run: python tests/e2e_onboard.py

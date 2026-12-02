@@ -1,5 +1,12 @@
-"""SSH: one non-interactive exec carrying all commands. plink on Windows, OpenSSH elsewhere."""
+"""SSH: one non-interactive exec carrying all commands. plink on Windows, OpenSSH elsewhere.
+
+Both take the same inventory and behave the same: one SHA256 pin per device, password-only login
+when the device has a password and no key, the same errors.
+"""
+import base64
+import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +16,7 @@ from .. import config
 from . import Result, TransportError, decode, register
 
 WINDOWS = os.name == 'nt'
+NO_MATCH = 'SHA256:' + 'A' * 43           # a pin no real key has
 
 
 def _which(*names):
@@ -23,6 +31,10 @@ def _uses_plink(d):
     return WINDOWS or d.get('ssh_client') == 'plink'
 
 
+def _shared_known_hosts():
+    return os.path.join(config.home(), 'known_hosts')
+
+
 def argv(d, cmdfile, tmp):
     """argv and env for one exec that reads its commands from cmdfile."""
     port, host, user = str(d.get('port', 22)), d['host'], d.get('user')
@@ -34,12 +46,23 @@ def argv(d, cmdfile, tmp):
         a = [_which('plink', 'plink.exe'), '-ssh', '-batch', '-P', port, '-hostkey', d['hostkey'], '-m', cmdfile]
         if pw:
             a += ['-pwfile', pw]
+            if not d.get('key_file'):
+                a.append('-noagent')
         if d.get('key_file'):
             a += ['-i', d['key_file']]
         return a + [target], None
-    kh = os.path.join(config.home(), 'known_hosts')
+    if d.get('hostkey'):
+        kh = _pinned_known_hosts(d, tmp)
+    elif os.path.isfile(_shared_known_hosts()):
+        kh = _shared_known_hosts()            # inventories from before the pin
+    else:
+        raise config.UsageError(f'device {d["alias"]!r}: no hostkey pin (run: credveil hostkey {d["alias"]})')
     a = [_which('ssh'), '-T', '-p', port, '-o', 'StrictHostKeyChecking=yes', '-o', f'UserKnownHostsFile={kh}',
          '-o', 'BatchMode=no' if pw else 'BatchMode=yes', '-o', 'NumberOfPasswordPrompts=1']
+    if d.get('hostkey'):
+        a += ['-o', 'HostKeyAlias=credveil-pinned', '-o', 'GlobalKnownHostsFile=/dev/null']
+    if pw and not d.get('key_file'):
+        a += ['-o', 'PubkeyAuthentication=no']
     if d.get('key_file'):
         a += ['-i', d['key_file']]
     env = None
@@ -68,36 +91,77 @@ def run(d, cmds, timeout):
     return Result(decode(p.stdout), decode(p.stderr), p.returncode)
 
 
+def _quiet(a, **kw):
+    """stdout and stderr of a scan helper; a timeout counts as no answer."""
+    try:
+        p = subprocess.run(a, capture_output=True, timeout=30, **kw)
+        return decode(p.stdout), decode(p.stderr)
+    except subprocess.TimeoutExpired:
+        return '', ''
+
+
+def _fingerprint(blob):
+    return 'SHA256:' + base64.b64encode(hashlib.sha256(base64.b64decode(blob)).digest()).decode().rstrip('=')
+
+
+def _keys(text):
+    """(type, blob) of each key in known_hosts-style text."""
+    out = []
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) < 3 or f[0].startswith(('#', '@')):
+            continue
+        try:
+            _fingerprint(f[2])
+        except ValueError:
+            continue
+        out.append((f[1], f[2]))
+    return out
+
+
+def _keyscan(d):
+    out, _ = _quiet([_which('ssh-keyscan'), '-T', '20', '-p', str(d.get('port', 22)), d['host']],
+                    stdin=subprocess.DEVNULL)
+    return _keys(out)
+
+
 def scan(d):
-    """The device's host keys: fingerprints to verify, and the known_hosts lines they came from.
+    """(key type, SHA256 fingerprint) of the host key this client would negotiate, or None.
 
-    plink pins by fingerprint in the inventory, OpenSSH by known_hosts."""
-    port = str(d.get('port', 22))
+    Never logs in: plink gets a pin nothing can match, ssh-keyscan has no login."""
     if _uses_plink(d):
-        p = subprocess.run([_which('plink', 'plink.exe'), '-ssh', '-batch', '-P', port,
-                            f'credveil-probe@{d["host"]}', 'exit'],
-                           stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-        text = decode(p.stdout) + decode(p.stderr)
-        fps = sorted({w.strip('.,') for w in text.split() if w.startswith('SHA256:')})
-        return SimpleNamespace(fingerprints=fps, known_hosts='', pinned_in_inventory=True)
-    p = subprocess.run([_which('ssh-keyscan'), '-p', port, d['host']], capture_output=True, timeout=30)
-    q = subprocess.run([_which('ssh-keygen'), '-lf', '-'], input=p.stdout, capture_output=True)
-    fps = [line for line in decode(q.stdout).splitlines() if line.strip()]
-    lines = [x for x in decode(p.stdout).splitlines() if x.strip() and not x.startswith('#')]
-    return SimpleNamespace(fingerprints=fps, known_hosts=''.join(x + '\n' for x in lines),
-                           pinned_in_inventory=False)
+        out, err = _quiet([_which('plink', 'plink.exe'), '-ssh', '-batch', '-v', '-noagent', '-P',
+                           str(d.get('port', 22)), '-hostkey', NO_MATCH, f'credveil-probe@{d["host"]}', 'exit'],
+                          stdin=subprocess.DEVNULL)
+        m = re.search(r'(\S+) \d+ (SHA256:[A-Za-z0-9+/]{43})', out + err)
+        return (m[1], m[2]) if m else None
+    # the same preference plink and ssh have
+    rank = lambda k: next((i for i, t in enumerate(('ed25519', 'ecdsa', 'rsa')) if t in k[0]), 9)  # noqa: E731
+    keys = sorted(_keyscan(d), key=rank)
+    return (keys[0][0], _fingerprint(keys[0][1])) if keys else None
 
 
-def fingerprints(d):
-    return scan(d).fingerprints
+def _pinned_known_hosts(d, tmp):
+    """A known_hosts holding just the key that matches the inventory pin (OpenSSH pins keys, not
+    fingerprints). The key comes from the network; the pin decides whether it is the right one."""
+    for kind, blob in _keyscan(d):
+        if _fingerprint(blob) == d['hostkey']:
+            path = os.path.join(tmp, 'known_hosts')
+            with open(path, 'w', newline='\n') as fh:
+                fh.write(f'credveil-pinned {kind} {blob}\n')
+            return path
+    raise TransportError(f'{d["alias"]}: no answer, or its host key is not the pinned {d["hostkey"]}')
 
 
 def missing_pin(d):
     """What the host-key check still needs, as a list for `credveil status`."""
-    if _uses_plink(d):
-        return [] if d.get('hostkey') else ['no hostkey pin']
-    return [] if os.path.isfile(os.path.join(config.home(), 'known_hosts')) else ['no known_hosts']
+    if d.get('hostkey') or (not _uses_plink(d) and os.path.isfile(_shared_known_hosts())):
+        return []
+    return ['no hostkey pin']
 
 
-register('ssh', SimpleNamespace(run=run, scan=scan, fingerprints=fingerprints,
-                                missing_pin=missing_pin))
+def wants_ppk():
+    return _uses_plink({})
+
+
+register('ssh', SimpleNamespace(run=run, scan=scan, missing_pin=missing_pin, wants_ppk=wants_ppk))

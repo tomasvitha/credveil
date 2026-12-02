@@ -203,7 +203,7 @@ class SshArgv(unittest.TestCase):
         ssh.shutil.which = lambda n: None
         try:
             with self.assertRaises(connectors.TransportError):
-                ssh.fingerprints({'host': 'x', 'ssh_client': 'plink'})
+                ssh.scan({'host': 'x', 'ssh_client': 'plink'})
         finally:
             ssh.shutil.which = orig
 

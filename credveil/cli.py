@@ -213,14 +213,12 @@ def cmd_onboard(a):
 
 def cmd_hostkey(a):
     d = config.load().device(a.alias)
-    fps = connectors.get('ssh').fingerprints(d)
-    if not fps:
+    key = connectors.get('ssh').scan(d)
+    if not key:
         print('credveil: no host key fingerprint found', file=sys.stderr)
         return EXIT_TRANSPORT
-    print('\n'.join(fps))
-    port = d.get('port', 22)
-    print(f'Verify out of band, then pin it: hostkey = "SHA256:…" in the inventory (plink); with OpenSSH '
-          f'append `ssh-keyscan -p {port} {d["host"]}` to {config.home()}/known_hosts.', file=sys.stderr)
+    print(f'{key[1]}  {key[0]}')
+    print(f'Verify out of band, then pin it in the inventory: hostkey = "{key[1]}"', file=sys.stderr)
     return 0
 
 
