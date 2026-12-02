@@ -80,10 +80,9 @@ with tempfile.TemporaryDirectory() as home:
 
     rc, out, err = cli('status')
     assert out.count('ready') == 2, out + err
-    rc, out, err = cli('run', 'good', '-c', 'echo credveil-ok')
-    assert rc == 0 and 'credveil-ok' in out and 'credveil: masked' in err, (rc, out, err)
-    rc, out, err = cli('run', 'bad', '-c', 'echo credveil-ok')
-    assert rc != 0 and 'credveil-ok' not in out, (rc, out, err)
+    for _ in range(6):                        # several in a row: sshd must not penalise us
+        rc, out, err = cli('run', 'good', '-c', 'echo credveil-ok')
+        assert rc == 0 and 'credveil-ok' in out and 'credveil: masked' in err, (rc, out, err)
     rc, out, err = cli('hostkey', 'good')
     assert rc == 0 and out.startswith('SHA256:'), (rc, out, err)
     pin = out.split()[0]
@@ -96,4 +95,9 @@ with tempfile.TemporaryDirectory() as home:
         fh.write(data.replace(pin, 'SHA256:' + 'B' * 43))
     rc, out, err = cli('run', 'good', '-c', 'echo credveil-ok')
     assert rc != 0 and 'credveil-ok' not in out, ('changed host key accepted', rc, out, err)
+
+    with open(inv, 'w', encoding='utf-8') as fh:
+        fh.write(data)
+    rc, out, err = cli('run', 'bad', '-c', 'echo credveil-ok')
+    assert rc != 0 and 'credveil-ok' not in out, (rc, out, err)
 print('e2e ok')

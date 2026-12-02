@@ -25,7 +25,8 @@ def fp(blob):
     return 'SHA256:' + base64.b64encode(hashlib.sha256(base64.b64decode(blob)).digest()).decode().rstrip('=')
 
 
-KEYSCAN = f'# 192.0.2.14:22 SSH-2.0-x\n192.0.2.14 ssh-rsa {RSA}\n192.0.2.14 ssh-ed25519 {ED}\n'
+KEYSCAN = {'ed25519': f'# 192.0.2.14:22 SSH-2.0-x\n192.0.2.14 ssh-ed25519 {ED}\n', 'ecdsa': '',
+           'rsa': f'192.0.2.14 ssh-rsa {RSA}\n'}
 PLINK = f'Host key fingerprint is:\r\nssh-ed25519 255 {fp(ED)}\r\nHost key did not appear in manually configured list\r\n'
 
 
@@ -48,7 +49,7 @@ class Parity(unittest.TestCase):
             self.calls.append(a)
             if reply:
                 return reply(a)
-            text = PLINK if 'plink' in a[0] else KEYSCAN
+            text = PLINK if 'plink' in a[0] else KEYSCAN[a[a.index('-t') + 1]]
             return SimpleNamespace(stdout=b'' if 'plink' in a[0] else text.encode(),
                                    stderr=text.encode() if 'plink' in a[0] else b'', returncode=1)
         out = []
@@ -89,6 +90,12 @@ class Parity(unittest.TestCase):
         with open(kh) as fh:
             self.assertEqual(fh.read(), f'credveil-pinned ssh-rsa {RSA}\n')
         self.assertIn('StrictHostKeyChecking=yes', openssh)
+
+    def test_openssh_scans_a_pinned_device_once(self):
+        self.argv(hostkey=fp(ED))
+        n = len(self.calls)
+        self.argv(hostkey=fp(ED))
+        self.assertEqual((n, len(self.calls)), (1, 1))
 
     def test_openssh_refuses_a_key_that_is_not_the_pinned_one(self):
         self.assertIs(self.argv(hostkey='SHA256:other')[1], connectors.TransportError)

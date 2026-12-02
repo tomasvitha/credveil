@@ -120,9 +120,12 @@ def _keys(text):
 
 
 def _keyscan(d):
-    out, _ = _quiet([_which('ssh-keyscan'), '-T', '20', '-p', str(d.get('port', 22)), d['host']],
-                    stdin=subprocess.DEVNULL)
-    return _keys(out)
+    """The device's keys in the order plink and ssh prefer them. One connection per type, made only
+    when needed: sshd penalises a source that keeps connecting without logging in."""
+    for kind in ('ed25519', 'ecdsa', 'rsa'):
+        out, _ = _quiet([_which('ssh-keyscan'), '-T', '8', '-t', kind, '-p', str(d.get('port', 22)), d['host']],
+                        stdin=subprocess.DEVNULL)
+        yield from _keys(out)
 
 
 def scan(d):
@@ -135,17 +138,30 @@ def scan(d):
                           stdin=subprocess.DEVNULL)
         m = re.search(r'(\S+) \d+ (SHA256:[A-Za-z0-9+/]{43})', out + err)
         return (m[1], m[2]) if m else None
-    # the same preference plink and ssh have
-    rank = lambda k: next((i for i, t in enumerate(('ed25519', 'ecdsa', 'rsa')) if t in k[0]), 9)  # noqa: E731
-    keys = sorted(_keyscan(d), key=rank)
-    return (keys[0][0], _fingerprint(keys[0][1])) if keys else None
+    key = next(_keyscan(d), None)
+    return (key[0], _fingerprint(key[1])) if key else None
 
 
 def _pinned_known_hosts(d, tmp):
     """A known_hosts holding just the key that matches the inventory pin (OpenSSH pins keys, not
-    fingerprints). The key comes from the network; the pin decides whether it is the right one."""
-    for kind, blob in _keyscan(d):
-        if _fingerprint(blob) == d['hostkey']:
+    fingerprints). The pin decides which key is right; $CREDVEIL_HOME/host_keys caches the key, so
+    the device is scanned once, not on every run."""
+    cache = os.path.join(config.home(), 'host_keys')
+    try:
+        with open(cache, encoding='utf-8') as fh:
+            cached = _keys(fh.read())
+    except OSError:
+        cached = []
+    for known, keys in ((True, cached), (False, _keyscan(d))):
+        for kind, blob in keys:
+            if _fingerprint(blob) != d['hostkey']:
+                continue
+            if not known:
+                try:
+                    with open(cache, 'a', encoding='utf-8', newline='\n') as fh:
+                        fh.write(f'{d["host"]} {kind} {blob}\n')
+                except OSError:
+                    pass                              # only a cache
             path = os.path.join(tmp, 'known_hosts')
             with open(path, 'w', newline='\n') as fh:
                 fh.write(f'credveil-pinned {kind} {blob}\n')
