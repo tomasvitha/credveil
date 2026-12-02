@@ -1,12 +1,13 @@
 """Masking of secrets in device and tool output before an LLM reads it.
 
-Rules come in layers: multi-line blocks (PEM, PuTTY keys, hex dumps), the vendor pack
-(credveil.packs), the vendor-neutral rules, then the known credentials. It is a denylist and
-therefore best-effort: a secret it misses is a bug to fix with a test case, and so is a mask
+One engine (Masker) and one rule table (mask.generic) in two tiers. Device output gets the full
+tier: multi-line blocks (PEM, PuTTY keys, hex dumps), the vendor pack (credveil.packs), every
+vendor-neutral rule, then the known credentials. Text of unknown origin gets the net tier: no
+pack, and only the rules that are unambiguous anywhere. It is a denylist and therefore best-effort: a secret it misses is a bug to fix with a test case, and so is a mask
 that hides diagnostic content.
 """
-from .engine import Masker, mask_json
-from .generic import MASK, net_mask
+from .engine import Masker, mask_json, net_mask
+from .generic import MASK
 
 __all__ = ['MASK', 'Masker', 'mask_json', 'net_mask', 'mask_any', 'mask_statement']
 

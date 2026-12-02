@@ -67,8 +67,9 @@ and ask it to wire credveil in.
 credveil/
   config.py            the inventory (one loader for CLI, guard and output net)
   cli.py               commands, fail-closed output
-  mask/                engine (blocks → vendor pack → generic rules → known credentials),
-                       reusable tokenizers (syntax.py), vendor-neutral rules and the output net
+  mask/                one engine (blocks → vendor pack → vendor-neutral rules → known credentials),
+                       one rule table in two tiers (generic.py: full, and the output net),
+                       reusable tokenizers (syntax.py)
   packs/               one file per system: masking data, CLI context, REST profile
   connectors/          ssh (OpenSSH/plink), https (pinned curl)
   policy.py            guard decisions, harness-neutral

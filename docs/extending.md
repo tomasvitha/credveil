@@ -29,6 +29,16 @@ register(Pack(
 ))
 ```
 
+## A vendor-neutral rule
+
+A form that is a secret whatever the system (a token family, a hash scheme) is one row in the
+table in `credveil/mask/generic.py`: category, pattern, replacement, and the tiers it runs in.
+`FULL` is device output behind a vendor pack; `NET` is the output net, which also reads source
+code and documentation, so a row for it needs enough structure to rule those out (add a second,
+stricter row when the loose one fits device output only). `hints` are substrings without which
+the pattern is not tried. One engine (`mask/engine.py`) runs both tiers and holds the multi-line
+blocks (PEM, PuTTY keys), so they behave the same in both.
+
 Every pack gets the vendor-neutral rules on top: PEM and PuTTY keys, `ENC`, crypt hashes,
 auth headers, JSON `"key": "value"` pairs with secret-looking keys, credential families (JWTs,
 platform tokens, password hashes, URL userinfo), long hex and base64/base64url blobs, and the

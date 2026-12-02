@@ -378,6 +378,81 @@ class Net(unittest.TestCase):
         self.assertEqual(sm.net_mask('port 22 open', known=['22']), 'port 22 open')
 
 
+class OneEngine(unittest.TestCase):
+    """Blocks behave the same in both tiers; `full` is a vendor pack, `net` the output net."""
+    BEGIN, END = '-----BEGIN RSA ' + 'PRIVATE KEY-----', '-----END RSA ' + 'PRIVATE KEY-----'
+    BODY = [base64.b64encode(bytes(range(i, i + 48))).decode() for i in range(3)]   # 64-char key lines
+    LAST = 'AbCdEfGh1234'                                                           # a short last line
+
+    def both(self, text):
+        return (('full', sm.Masker('generic').text(text)), ('net', sm.net_mask(text)))
+
+    def gone(self, out, tier):
+        for secret in self.BODY + [self.LAST]:
+            self.assertNotIn(secret, out, tier)
+
+    def test_block_with_headers(self):
+        text = '\n'.join([self.BEGIN, 'Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-128-CBC,0123456789ABCDEF', '',
+                          *self.BODY, self.LAST, self.END, 'after']) + '\n'
+        for tier, out in self.both(text):
+            self.assertEqual(out, '<masked:rsa-private-key>\nafter\n', tier)
+
+    def test_block_behind_grep_prefixes(self):
+        lines = [self.BEGIN, *self.BODY, self.LAST, self.END, 'done']
+        text = '\n'.join(f'k.pem:{i}:{line}' for i, line in enumerate(lines, 1)) + '\n'
+        for tier, out in self.both(text):
+            self.assertEqual(out, 'k.pem:1:<masked:rsa-private-key>\nk.pem:7:done\n', tier)
+
+    def test_unterminated_block(self):
+        text = '\n'.join(['x', self.BEGIN, *self.BODY, 'next line of output', 'and more']) + '\n'
+        (_, full), (_, net) = self.both(text)
+        self.assertEqual(full, 'x\n<masked:unterminated-rsa-private-key>\n')      # device output stays closed
+        self.assertEqual(net, 'x\n<masked:unterminated-rsa-private-key>\nnext line of output\nand more\n')
+
+    def test_pager_line_inside_a_key_does_not_open_the_block(self):
+        text = '\n'.join(['x', self.BEGIN, *self.BODY[:2], '--More--', self.BODY[2], self.LAST, self.END, 'y']) + '\n'
+        for vendor in ('generic', 'fortios', 'cli'):
+            self.assertEqual(sm.Masker(vendor).text(text), 'x\n<masked:rsa-private-key>\ny\n', vendor)
+
+    def test_begin_quoted_in_code_or_prose_hides_nothing(self):
+        for text in (f'if line.startswith("{self.BEGIN}"):\n    return MASK\n',
+                     f'A key file starts with\n{self.BEGIN}\nand then holds the body.\n',
+                     f'the marker is {self.BEGIN}'):
+            for tier, out in self.both(text):
+                self.assertEqual(out, text, tier)
+
+    def test_block_inside_a_json_string(self):
+        esc = '\\n'.join([self.BEGIN, *self.BODY, self.LAST])
+        for text in ('{"private_key": "' + esc + '\\n' + self.END + '\\n", "mail": "a@b"}\n',
+                     '{"private_key": "' + esc + '\n'):                    # cut off before its END
+            for tier, out in self.both(text):
+                self.gone(out, tier)
+                self.assertIn('{"private_key": "<masked', out, tier)   # the key name stays readable
+
+    def test_putty_key_plain_prefixed_and_inside_json(self):
+        head = 'Private-' + 'Lines: 2'
+        for text, keep in ((f'{head}\n{self.BODY[0]}\n{self.LAST}\nPrivate-MAC: 0011\n', 'Private-MAC: 0011'),
+                           (f'k.ppk:7:{head}\nk.ppk:8:{self.BODY[0]}\nk.ppk:9:{self.LAST}\nk.ppk:10:x\n', 'k.ppk:10:x'),
+                           ('{"ppk": "' + head + f'\\n{self.BODY[0]}\\n{self.LAST}\\nPrivate-MAC: 0011"}}\n',
+                            'Private-MAC: 0011')):
+            for tier, out in self.both(text):
+                self.gone(out, tier)
+                self.assertIn('<masked:ppk-private-lines>', out, tier)
+                self.assertIn(keep, out, tier)
+
+    def test_tiers_differ_only_where_the_table_says(self):
+        cert = '-----BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIE\n-----END CERTIFICATE-----\n'
+        short_enc = 'set password ENC AbCd1234EfGh\n'
+        self.assertIn('<pem:certificate sha=', sm.Masker('generic').text(cert))
+        self.assertEqual(sm.net_mask(cert), cert)                   # public material: the net leaves it
+        self.assertNotIn('AbCd1234', sm.Masker('generic').text(short_enc))
+        self.assertEqual(sm.net_mask(short_enc), short_enc)         # too short to tell from prose there
+
+    def test_net_returns_clean_text_as_it_was(self):
+        for text in ('line one\r\nline two\r\n', 'downloading 10%\rdownloading 100%\ndone\n'):
+            self.assertEqual(sm.net_mask(text), text)
+
+
 class KnownCredentials(unittest.TestCase):
     def test_short_value_matches_only_as_a_word(self):
         m = sm.Masker('generic', known=['test'])

@@ -1,4 +1,4 @@
-"""The streaming masker: multi-line blocks, then the vendor pack, then the generic rules."""
+"""The masker: multi-line blocks, then the vendor pack, then the vendor-neutral rules."""
 import re
 from collections import Counter
 
@@ -12,15 +12,21 @@ class Masker:
         m = Masker('fortios', known=[password, token])
         clean = m.text(raw)       # m.counts says what was masked
         m.leaks(clean)            # line numbers where a known secret survived
+
+    tier=g.NET is the output net: no vendor pack, and only the rules that are unambiguous in any
+    text. `net_mask` wraps it.
     """
 
-    def __init__(self, vendor='generic', known=()):
-        self.pack = packs.get(vendor)
-        self._known = g.known_re(known)
+    def __init__(self, vendor='generic', known=(), tier=g.FULL):
+        self.tier = tier
+        self.pack = packs.get(vendor) if tier == g.FULL else None
         self.counts = Counter()
-        self._lines = self.pack.line_masker()
-        self._json_keys = self.pack.json_secret_keys
-        self._pem = None          # [prefix, label, lines] inside a PEM block
+        self._lines = self.pack.line_masker() if self.pack else None
+        self._rules, self._backstops, self._hint = g.rules(
+            tier, self.pack.json_secret_keys if self.pack else frozenset())
+        self._plain = tuple(r for r in self._rules if not r.hints)
+        self._known = g.known_rule(tuple(known), g.MIN_KNOWN if tier == g.FULL else g.MIN_KNOWN_NET)
+        self._pem = None          # [prefix, label, lines, key material seen] inside a PEM block
         self._ppk = 0             # PuTTY key lines still to swallow
         self._hexrun = 0
         self._hexlead = ''
@@ -28,42 +34,62 @@ class Masker:
     def feed(self, line, backstops=True):
         """One physical line in, zero or more lines out."""
         if self._pem is not None:
-            return self._in_pem(line)
+            return self._in_pem(line, backstops)
         if self._ppk:
             self._ppk -= 1
             return ['<masked:ppk-private-lines>'] if not self._ppk else []
-        out = []
         m = g.PEM_BEGIN_RE.search(line)
-        if m and f'-----END {m.group(1)}-----' not in line[m.end():]:
-            out.extend(self._flush_hex())
-            self._pem = [line[:m.start()], m.group(1), [line[m.start():]]]
-            return out
-        p = g.PPK_RE.match(line)
+        if m and (self.tier == g.FULL or g.pem_private(m.group(1))):     # the net leaves public material
+            self._pem = [line[:m.start()], m.group(1), [line[m.start():]], False]
+            return self._flush_hex()
+        p = g.PPK_RE.search(line)
         if p and int(p.group(1)):
             self._ppk = int(p.group(1))
             self.counts['ppk'] += 1
-            return self._flush_hex() + [line]
-        if (g.HEXMORE_RE.match(line) if self._hexrun
-                else g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line)):
+            return self._flush_hex() + [self._line(line, backstops)]
+        if self.tier == g.FULL and (g.HEXMORE_RE.match(line) if self._hexrun
+                                    else g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line)):
             if not self._hexrun:
                 self._hexlead = line[:len(line) - len(line.lstrip())]
             self._hexrun += 1
-            return out
-        out.extend(self._flush_hex())
-        line = self._lines.line(line, self.counts)
-        line = g.mask_line(line, self.counts, self._json_keys, backstops)
-        out.append(g.mask_known(line, self._known, self.counts))
-        return out
-
-    def _in_pem(self, line):
-        prefix, label, body = self._pem
-        body.append(line)
-        end = f'-----END {label}-----'
-        if end not in line:
             return []
+        return self._flush_hex() + [self._line(line, backstops)]
+
+    def _line(self, line, backstops):
+        """The rules for one line that belongs to no block."""
+        if self._lines:
+            line = self._lines.line(line, self.counts)
+        for r in self._rules if self._hint.search(line) else self._plain:
+            line = r.apply(line, self.counts)
+        if backstops:
+            for r in self._backstops:
+                line = r.apply(line, self.counts)
+        return self._known.apply(line, self.counts) if self._known else line
+
+    def _in_pem(self, line, backstops):
+        prefix, label, body, has_key = self._pem
+        end = f'-----END {label}-----'
+        if end in line:
+            self._pem = None
+            self.counts['pem'] += 1
+            return [prefix + g.pem_marker(label, '\n'.join(body + [line])) + line.split(end, 1)[1]]
+        # Device output stays closed once key material was seen: a pager line (`--More--`) may sit
+        # inside a key, and the rest of it must not print. The net cannot hold arbitrary text so.
+        if g.PEM_BODY_RE.match(line) or (has_key and self.tier == g.FULL):
+            body.append(line)
+            self._pem[3] = has_key or bool(g.PEM_KEY_RE.match(line))
+            return []
+        return self._cut_pem(backstops) + self.feed(line, backstops)      # not a key body: the block is over
+
+    def _cut_pem(self, backstops):
+        """A block that never reached its END: the body stays hidden. A BEGIN with no key material
+        behind it (quoted in code or documentation) hid nothing, so those lines come back."""
+        prefix, label, body, has_key = self._pem
         self._pem = None
+        if not has_key:
+            return [self._line(x, backstops) for x in [prefix + body[0]] + body[1:]]
         self.counts['pem'] += 1
-        return [prefix + g.pem_marker(label, '\n'.join(body)) + line.split(end, 1)[1]]
+        return [prefix + f'<masked:unterminated-{g.slug(label)}>']
 
     def _flush_hex(self):
         if not self._hexrun:
@@ -74,11 +100,8 @@ class Masker:
 
     def close(self):
         out = self._flush_hex()
-        if self._pem is not None:            # unterminated block: never let the body through
-            prefix, label, _ = self._pem
-            out.append(prefix + f'<masked:unterminated-{label.lower().replace(" ", "-")}>')
-            self.counts['pem'] += 1
-            self._pem = None
+        if self._pem is not None:
+            out += self._cut_pem(True)
         if self._ppk:
             out.append('<masked:ppk-private-lines>')
             self._ppk = 0
@@ -97,12 +120,25 @@ class Masker:
 
     def leaks(self, text):
         """1-based line numbers where a known secret (or an encoding of it) still appears."""
-        if self._known is None or not self._known.search(text):
+        rx = self._known and self._known.pattern
+        if not rx or not rx.search(text):
             return []
-        return [i for i, line in enumerate(text.split('\n'), 1) if self._known.search(line)]
+        return [i for i, line in enumerate(text.split('\n'), 1) if rx.search(line)]
 
     def summary(self):
         return ', '.join(f'{k}={v}' for k, v in sorted(self.counts.items())) or 'nothing'
+
+
+def net_mask(text, known=(), counts=None):
+    """Mask only what is unambiguous in any text; used where the text's system is unknown.
+    Text with nothing to mask comes back as it was, line endings included."""
+    if not isinstance(text, str) or not text:
+        return text
+    m = Masker(known=known, tier=g.NET)
+    out = m.text(text)
+    if counts is not None:
+        counts.update(m.counts)
+    return out if m.counts else text
 
 
 def mask_json(obj, masker):
