@@ -25,8 +25,7 @@ def report(kind, e, tb):
     """Show the failure as a CI annotation too (readable without signing in)."""
     sys.__excepthook__(kind, e, tb)
     text = f'line {tb.tb_lineno}: {kind.__name__}: {e}'.replace(PW, '<pw>')
-    print('::error::' + text.replace('%', '%25').replace('', '').replace('
-', '%0A'))
+    print('::error::' + text.replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
 
 
 sys.excepthook = report
