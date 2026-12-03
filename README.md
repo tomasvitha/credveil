@@ -23,6 +23,10 @@ fixed the same way: a test case first, then the rule.
   `$scrypt…`, LDAP `{SSHA}`/`{MD5}`) with the scheme kept. Device output and exports also get
   URL-safe (base64url) blobs and the password in a URL's userinfo; the output net does not, it
   sees too much source code and prose.
+- **Read-only unless you say otherwise.** For accounts with full rights: `credveil run` sends only
+  commands from the device's list (`show`, `ping`, `get`, named `diagnose` reads) and refuses the
+  whole batch otherwise, before connecting (exit 94). The inventory decides, and the agent cannot
+  edit it. Lists exist for NX-OS, IOS/IOS-XE, AOS-CX and FortiOS; see [INSTALL.md](INSTALL.md) § 4.
 - **Fail-closed.** If a known credential survives the masking rules, or masking throws, nothing is
   printed and credveil exits 90/91. `mask --alias` carries the same rule: a capture is withheld
   rather than printed if one of that device's credentials survives.
@@ -75,6 +79,7 @@ credveil/
                        reusable tokenizers (syntax.py)
   packs/               one file per system: masking data, CLI context, REST profile
   connectors/          ssh (OpenSSH/plink), https (pinned curl)
+  readonly.py          what a read-only device takes (the lists are in the packs)
   policy.py            guard decisions, harness-neutral
   adapters/            hook protocol per agent runtime (claude_code.py)
 hooks/                 hook entry points
@@ -104,6 +109,16 @@ Friction and misses seen in use are queued in [docs/false-positives.md](docs/fal
 | A pager line (`--More--`) can split a value, which is then masked only up to the split. | Turning paging off per vendor needs a check of how each SSH client allocates a terminal. | Turn paging off on the device. A key block stays hidden across pager lines. |
 | The output net returns LF line endings when it masked something in CRLF text. | It works line by line; clean text comes back untouched. | A Read that shows `<masked…>` is not the file on disk: change such a file with Edit. |
 
+**Read-only devices**
+
+| Gap | Why it is open | Meanwhile |
+|---|---|---|
+| The list is enforced in `credveil run`. A program that imports credveil's SSH connector, or an edited credveil, gets past it; without the hooks the inventory is writable too. | Like the guard, it stops mistakes and prompt injection, not a determined adversary. | Where the device can do it, use an account with limited rights. |
+| It reads the command, not the device: a CLI alias that hides a change behind a listed word passes. | credveil does not know the device's configuration. | Keep aliases that start with a listed word off the devices. |
+| A listed command may still load a device (a huge `show`, a ping flood) or change session state (`diagnose sys session filter`, debug flow). | Bounding arguments per command is endless. Only the sniffer, the flow trace and `sys top` must name a count. | The playbook the agent follows; `--timeout`. |
+| `\|`, `;`, `<`, `>` and backticks are refused inside quotes too (`include a\|b`). | Whether a device honours the quotes differs per system and version. | Two commands instead of one. |
+| The lists and the NX-OS masking rules are verified against synthetic commands and output, not on a live Nexus, Catalyst or CX. | No lab for them yet. | A wrong refusal is fixed in the pack or with `allow`. |
+
 **Guard and hooks (Claude Code)**
 
 | Gap | Why it is open | Meanwhile |
@@ -126,8 +141,8 @@ Friction and misses seen in use are queued in [docs/false-positives.md](docs/fal
 - REST: FortiOS only, GET only. Another vendor needs a pack with an `ApiProfile`.
 - Hooks: Claude Code only. `policy.py` and the masking are harness-neutral, so another runtime
   needs one adapter; without hooks the CLI still masks everything that goes through it.
-- credveil does not decide which commands are safe to send to a device: read-only versus change
-  stays with the operator's rules.
+- Read-only lists: NX-OS, IOS/IOS-XE, AOS-CX, FortiOS. A device of another system takes only the
+  phrases in its `allow`, or `read_only = false`.
 
 ## Tests
 

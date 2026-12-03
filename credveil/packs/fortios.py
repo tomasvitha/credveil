@@ -7,6 +7,7 @@ import re
 
 from ..mask.generic import MASK
 from ..mask.syntax import RegexRule
+from ..readonly import Commands
 from . import ApiProfile, Pack, fingerprints, register
 
 SECRET_KEYS = frozenset({
@@ -58,6 +59,42 @@ def wrap(cmds, context):
     return cmds
 
 
+def _phrases(prefix, text):
+    return tuple(f'{prefix} {x.strip()}' for x in text.split(','))
+
+
+# `execute` and `diagnose` act at once and cannot be taken back, so they are listed command by
+# command. Not here on purpose: anything that clears, flushes, kills, tests a daemon or recalculates,
+# `execute telnet` (it would read the next commands), `diagnose debug application`.
+READ_ONLY = Commands(
+    allow=('get', 'show')
+    + _phrases('execute', 'ping, ping6, ping-options, ping6-options, traceroute, traceroute-options, tracert6, '
+                          'log filter, log display')
+    + _phrases('diagnose sys', 'session list, session stat, session full-stat, session filter, session6 list, '
+               'session6 stat, session6 filter, ha status, ha history read, ha checksum cluster, ha checksum show, '
+               'top-summary, vd list, link-monitor status, ntp status, flash list, logdisk usage, '
+               'sdwan health-check, sdwan service, sdwan service4, sdwan service6, sdwan member, sdwan zone, '
+               'sdwan neighbor, sdwan sla-log, sdwan intf-sla-log, virtual-wan-link health-check, '
+               'virtual-wan-link service, virtual-wan-link member')
+    + _phrases('diagnose', 'ip address list, ip arp list, ip route list, ip rtcache list, ipv6 address list, '
+               'ipv6 neighbor-cache list, ipv6 route list, netlink interface list, netlink device list, '
+               'netlink aggregate list, netlink aggregate name, netlink brctl list, netlink brctl name host, '
+               'netlink dstmac list, hardware deviceinfo, hardware sysinfo, autoupdate versions, '
+               'npu np6 port-list, npu np6xlite port-list, npu np7 port-list')
+    + _phrases('diagnose firewall', 'iprope list, iprope show, iprope lookup, proute list, proute6 list, '
+               'ippool list, ippool-all list, ippool-all stats, fqdn list, dynamic list, auth list, '
+               'shaper traffic-shaper list, shaper per-ip-shaper list')
+    + _phrases('diagnose vpn', 'tunnel list, tunnel stat, ike gateway list, ike config list, ike status, '
+               'ike log filter, ike log-filter, ipsec status, ssl list, ssl statistics')
+    + _phrases('diagnose debug', 'flow filter, flow filter6, flow show, flow trace stop, enable, disable, reset, '
+               'crashlog read, config-error-log read, console timestamp')
+    + (re.compile(r'diagnose debug flow trace start6? [0-9]{1,4}'),
+       re.compile(r'diagnose sniffer packet [\w./-]+ (?:\'[^\']*\'|"[^"]*"|none) [1-6] [1-9][0-9]{0,3}(?: [al])?'),
+       re.compile(r'diagnose sys top [0-9]{1,3} [0-9]{1,3} [1-9][0-9]?'),
+       re.compile(r'fnsysctl ifconfig(?: [\w.-]+)?')),
+    filters=frozenset({'grep'}),
+)
+
 register(Pack(
     name='fortios',
     aliases=('fortigate', 'fortianalyzer', 'faz', 'fortimanager', 'fmg'),
@@ -65,6 +102,7 @@ register(Pack(
     json_secret_keys=SECRET_KEYS,
     fingerprints=fingerprints(r'^#config-version=F', r'^config system global\s*$'),
     wrap_commands=wrap,
+    read_only=READ_ONLY,
     api=ApiProfile(prefixes=('/api/v2/monitor/', '/api/v2/cmdb/', '/api/v2/log/'),
                    context_param='vdom', forbidden_params=('access_token',)),
 ))

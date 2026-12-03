@@ -80,6 +80,13 @@ with tempfile.TemporaryDirectory() as home:
 
     rc, out, err = cli('status')
     assert out.count('ready') == 2, out + err
+    inv = os.path.join(home, 'inventory.toml')
+    rc, out, err = cli('run', 'good', '-c', 'echo credveil-ok')         # read-only unless lifted
+    assert rc == 94 and 'credveil-ok' not in out, (rc, out, err)
+    with open(inv, encoding='utf-8') as fh:
+        data = fh.read()
+    with open(inv, 'w', encoding='utf-8') as fh:
+        fh.write(data.replace('vendor = "generic"', 'vendor = "generic"\nread_only = false'))
     for _ in range(6):                        # several in a row: sshd must not penalise us
         rc, out, err = cli('run', 'good', '-c', 'echo credveil-ok')
         assert rc == 0 and 'credveil-ok' in out and 'credveil: masked' in err, (rc, out, err)
@@ -87,7 +94,6 @@ with tempfile.TemporaryDirectory() as home:
     assert rc == 0 and out.startswith('SHA256:'), (rc, out, err)
     pin = out.split()[0]
 
-    inv = os.path.join(home, 'inventory.toml')
     with open(inv, encoding='utf-8') as fh:
         data = fh.read()
     assert data.count(pin) == 2 and PW not in data

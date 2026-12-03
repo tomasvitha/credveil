@@ -21,7 +21,7 @@ class CompareMasking(unittest.TestCase):
         p = self.run_tool('HEAD')
         self.assertEqual(p.returncode, 0, p.stderr)
         last = p.stdout.strip().splitlines()[-1]
-        self.assertRegex(last, r'^\d+ inputs x 5 modes against HEAD: \d+ differences, \d+ of them print')
+        self.assertRegex(last, r'^\d+ inputs x 6 modes against HEAD: \d+ differences, \d+ of them print')
         self.assertGreater(int(last.split()[0]), 300)       # the test strings were found
 
     def test_unknown_revision_is_an_error(self):

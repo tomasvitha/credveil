@@ -22,6 +22,7 @@ Exit codes: the remote command's own code (run), 0 (get/mask/audit), or
   91  output withheld: masking failed
   92  inventory or usage error
   93  transport error (client missing, timeout, curl failure incl. TLS pin mismatch)
+  94  refused, nothing sent: a command outside the list of a read-only device
 """
 import argparse
 import json
@@ -29,10 +30,10 @@ import os
 import sys
 import tomllib
 
-from . import config, connectors, onboard, packs, switch
+from . import config, connectors, onboard, packs, readonly, switch
 from .mask import Masker, mask_json
 
-EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT = 90, 91, 92, 93
+EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT, EXIT_REFUSED = 90, 91, 92, 93, 94
 
 
 def emit(vendor, known, res, as_json=False):
@@ -84,6 +85,8 @@ def cmd_run(a):
     if ctx:
         if not pack.wrap_commands:
             raise config.UsageError(f'--vdom/--global do not apply to {pack.name} devices')
+    readonly.check(d, pack, cmds, ctx)
+    if ctx:
         cmds = pack.wrap_commands(cmds, ctx)
     res = connectors.get('ssh').run(d, cmds, a.timeout)
     return emit(d['vendor'], inv.known_secrets(a.alias), res)
@@ -186,13 +189,23 @@ def _ranges(nums):
     return ', '.join(out[:200]) + (' …' if len(out) > 200 else '')
 
 
+def _access(inv, alias):
+    try:
+        d = inv.device(alias)
+    except (config.UsageError, ValueError) as e:
+        return str(e)
+    if not d['read_only']:
+        return 'FULL ACCESS'
+    return 'read-only' if packs.get(d['vendor']).read_only or d['allow'] else 'read-only, empty list'
+
+
 def cmd_list(a):
     inv = config.load()
     for alias in sorted(inv.devices):
         d = inv.devices[alias]
         has = [k for k in ('password_file', 'token_file', 'key_file', 'hostkey', 'tls_pin') if d.get(k)]
         print(f'{alias:24} {d.get("vendor", "?"):10} {d.get("host", "?"):20} {d.get("user", "-"):16} '
-              f'{",".join(has)}  {d.get("comment", "")}')
+              f'{_access(inv, alias):24} {",".join(has)}  {d.get("comment", "")}')
     return 0
 
 
@@ -214,10 +227,10 @@ def cmd_status(a):
         return 0
     for alias in sorted(inv.devices):
         try:
-            missing = _missing(inv, alias)
+            missing, access = _missing(inv, alias), f'  ({_access(inv, alias)})'
         except (config.UsageError, ValueError) as e:
-            missing = [str(e)]
-        print(f'  {alias:24} {inv.devices[alias].get("host", "?"):20} {"; ".join(missing) or "ready"}')
+            missing, access = [str(e)], ''
+        print(f'  {alias:24} {inv.devices[alias].get("host", "?"):20} {"; ".join(missing) or "ready"}{access}')
     return 0
 
 
@@ -238,7 +251,8 @@ def cmd_hostkey(a):
 
 def cmd_vendors(a):
     for p in sorted(packs.all_packs(), key=lambda p: p.name):
-        print(f'{p.name:10} {", ".join(sorted(p.aliases))}' + ('   [REST]' if p.api else ''))
+        print(f'{p.name:10} {", ".join(sorted(p.aliases))}' + ('   [REST]' if p.api else '') +
+              ('   [read-only list]' if p.read_only else ''))
     return 0
 
 
@@ -293,6 +307,9 @@ def main(argv=None):
     except (KeyboardInterrupt, EOFError):
         print('\ncredveil: cancelled', file=sys.stderr)
         return EXIT_USAGE
+    except readonly.Refused as e:
+        print(f'credveil: {e}', file=sys.stderr)
+        return EXIT_REFUSED
     except connectors.TransportError as e:
         print(f'credveil: {e}', file=sys.stderr)
         return EXIT_TRANSPORT

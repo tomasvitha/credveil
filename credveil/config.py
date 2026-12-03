@@ -37,7 +37,7 @@ class Inventory:
         return os.path.join(self.home, 'inventory.toml')
 
     def device(self, alias):
-        from . import packs
+        from . import packs, readonly
         d = self.devices.get(alias)
         if d is None:
             raise UsageError(f'unknown device {alias!r}; known: {", ".join(sorted(self.devices)) or "none"}')
@@ -46,6 +46,7 @@ class Inventory:
             if not d.get(k):
                 raise UsageError(f'device {alias!r}: missing {k}')
         packs.get(d['vendor'])  # validates the vendor name
+        d.update(readonly.settings(d))
         for k in CRED_KEYS:
             d[k] = _resolve(self.home, d.get(k))
         return d

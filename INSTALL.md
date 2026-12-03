@@ -148,6 +148,20 @@ inventory. The pin works for plink and OpenSSH alike, so an inventory moves betw
 Linux as it is, except `key_file`: plink needs a `.ppk`, OpenSSH an OpenSSH key. A device
 without `hostkey` falls back to `$CREDVEIL_HOME/known_hosts` on OpenSSH only (older inventories).
 
+**Read-only is the default.** `run` sends a device only the commands its pack lists (exit 94
+otherwise, before connecting). Per device in the inventory, by the operator:
+
+- `allow = ["ethanalyzer local"]` adds phrases, compared word by word from the start of the command.
+  Everything after the phrase is free, so make it as long as the purpose needs. Chaining, redirection
+  and unlisted pipes stay refused. Systems without a list (`credveil vendors` marks those that have
+  one) take only these phrases.
+- `vdoms = ["root", "Branch"]` (FortiOS): names `--vdom` may enter. The wrapper uses `config vdom` /
+  `edit`, and with a full-rights account `edit` of a name that does not exist creates the VDOM.
+- `read_only = false` lifts it, e.g. for an account the device itself limits.
+
+Upgrading from a version without this: devices used with `--vdom`, devices of unlisted systems and
+devices meant for changes need one of these lines.
+
 Addresses that reach inventory devices under another name (FQDNs, HA peers) go into
 `[guard] hosts` in the inventory; the device-access block knows only the names listed there.
 

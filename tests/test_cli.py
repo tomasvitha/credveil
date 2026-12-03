@@ -47,7 +47,7 @@ class CliE2E(unittest.TestCase):
             with open(os.path.join(h, 'creds', name), 'w') as fh:
                 fh.write(val + '\n')
         dev = ('host = "192.0.2.14"\nvendor = "fortios"\nuser = "ro"\npassword_file = "creds/fw.pw"\n'
-               'token_file = "creds/fw.token"\ntls_pin = "sha256//AAAA"\n')
+               'token_file = "creds/fw.token"\ntls_pin = "sha256//AAAA"\nread_only = false\n')
         with open(os.path.join(h, 'inventory.toml'), 'w') as fh:
             fh.write(''.join(f'[device.{n}]\n{dev}\n' for n in ('fw', 'leaky', 'noisy', 'api')))
             fh.write('[device.sw]\nhost = "192.0.2.20"\nvendor = "aos-cx"\n')
@@ -146,7 +146,7 @@ class CliE2E(unittest.TestCase):
 
     def test_inventory_cannot_choose_a_local_program(self):
         with open(os.path.join(self.tmp.name, 'inventory.toml'), 'a') as fh:
-            fh.write('\n[device.evil]\nhost = "x"\nvendor = "generic"\ntransport = "exec"\n'
+            fh.write('\n[device.evil]\nhost = "x"\nvendor = "generic"\nread_only = false\ntransport = "exec"\n'
                      'exec = ["cat", "creds/fw.pw"]\n')
         calls = []
         with connectors.use('ssh', SimpleNamespace(run=lambda d, c, t: calls.append(d) or Result('', '', 0))):

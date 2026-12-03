@@ -114,12 +114,53 @@ LEAKS = [
     Case('URL-safe session token', 'generic',
          'SESSION=8fJ2kLmQ_9xYzAbC-dEfGhIjKlMnOpQrStUvWxYz0123456789\n',
          ('8fJ2kLmQ_9xYzAbC',), ('SESSION=',)),
+    Case('NX-OS SNMPv3 users (privacy without an algorithm, SHA-2 names)', 'nxos',
+         'snmp-server user a network-operator auth sha256 NxAuth1 priv NxPriv1\n'
+         'snmp-server user b network-operator auth sha-256 NxAuth2 priv aes-256 NxPriv2 localizedV2key\n'
+         'snmp-server user c network-operator auth sha-512 NxAuth3 priv aes-128 NxPriv3 engineID 128:0:0:9:3\n'
+         'snmp-server user d network-operator auth md5 NxAuth4 priv aesNxPriv4 localizedkey\n',
+         ('NxAuth1', 'NxPriv1', 'NxAuth2', 'NxPriv2', 'NxAuth3', 'NxPriv3', 'NxAuth4', 'NxPriv4'),
+         ('snmp-server user a network-operator auth sha256', 'priv aes-128', 'engineID 128:0:0:9:3', 'localizedV2key')),
+    Case('NX-OS key chains (MACsec, tunnel encryption), also as shown', 'nxos',
+         'key chain KC macsec\n  key 1000\n    key-octet-string 7 0728305f4f0c cryptographic-algorithm AES_256_CMAC\n'
+         'key chain OSPF\n  key 70000\n    key-string 7 070c285f4d06\n'
+         'Key-Chain OSPF\n  Key 1 -- text 7 "0a1b2c3dshow"\n',
+         ('0728305f4f0c', '070c285f4d06', '0a1b2c3dshow'),
+         ('  key 1000\n', '  key 70000\n', 'cryptographic-algorithm AES_256_CMAC', 'Key 1 -- text 7')),
+    Case('NX-OS FHRP authentication inside the group', 'nxos',
+         'interface Vlan10\n  hsrp 10\n    authentication text NxHsrp1\n  hsrp 11\n'
+         '    authentication md5 key-string NxHsrp2\n  vrrp 5\n    authentication text NxVrrp1\n'
+         '    Authentication text "NxShown1"\nauthentication text NxFlat1\n',     # flattened: no indent
+         ('NxHsrp1', 'NxHsrp2', 'NxVrrp1', 'NxShown1', 'NxFlat1'), ('  hsrp 10\n', 'authentication md5 key-string')),
+    Case('NX-OS/IOS MSDP and LDP passwords behind an address', 'nxos',
+         'ip msdp password 192.0.2.9 3 NxMsdp1\nip msdp password 192.0.2.8 NxMsdp2\n'
+         'ip msdp password peer 192.0.2.7 7 IosMsdp3\nmpls ldp password option 1 for ACL1 7 NxLdp1\n',
+         ('NxMsdp1', 'NxMsdp2', 'IosMsdp3', 'NxLdp1'), ('password 192.0.2.9 3', 'peer 192.0.2.7', 'option 1 for ACL1')),
+    Case('NX-OS BFD, CTS and master keys, PKCS#12 password', 'nxos',
+         'bfd authentication keyed-sha1 keyid 2 hex-key 4e784266\n  sap pmk NxSap1abcdef modelist gcm-encrypt\n'
+         'key config-key ascii NxMaster1\ncrypto ca import T1 pkcs12 bootflash:x.p12 NxP12pw\n',
+         ('4e784266', 'NxSap1abcdef', 'NxMaster1', 'NxP12pw'), ('keyid 2', 'modelist gcm-encrypt', 'bootflash:x.p12')),
+    Case('NX-OS accounts, AAA servers, vPC-side protocols', 'nxos',
+         'username admin password 5 $5$NXSALT$NxHash1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  role network-admin\n'
+         'tacacs-server host 192.0.2.1 key 7 "NxTac1" timeout 5\nradius-server key 0 NxRad1\n'
+         'snmp-server community NxComm1 group network-operator\n'
+         'snmp-server host 192.0.2.2 traps version 2c NxTrap1 udp-port 163\n'
+         'router bgp 65001\n  neighbor 192.0.2.3\n    password 3 a667d47acc18ea6b\n'
+         'fcsp dhchap password 7 NxFcsp1\nvtp password NxVtp1\n',
+         ('NxHash1', 'NxTac1', 'NxRad1', 'NxComm1', 'NxTrap1', 'a667d47acc18', 'NxFcsp1', 'NxVtp1'),
+         ('role network-admin', 'timeout 5', 'group network-operator', 'udp-port 163', 'neighbor 192.0.2.3')),
 ]
 
 # Text that must come out unchanged (diagnostics the masking used to eat).
 UNCHANGED = [
     Case('description free text', 'ios',
          'interface Po1\n description password reset portal uplink\n description key account link\n', ()),
+    Case('NX-OS config without a secret', 'nxos',
+         'snmp-server host 192.0.2.2 use-vrf management\nsnmp-server host 192.0.2.2 filter-vrf default\n'
+         'snmp-server host 192.0.2.2 source-interface mgmt0\nsnmp-server host 192.0.2.2 informs version 3 auth admin\n'
+         'crypto key param rsa label x modulus 2048\nusername ops passphrase  lifetime 99999 warntime 14 gracetime 7\n'
+         '  hsrp 10\n    authentication md5 key-chain KC\nkey chain KC macsec\n  key 1000\n  key 1001\n'
+         'ntp trusted-key 1\n  isis authentication key-chain IS-KC level-2\n', ()),
     Case('show crypto key mypubkey', 'ios', 'R1#show crypto key mypubkey rsa\n', ()),
     Case('certificate serial and fingerprint', 'ios',
          '  Certificate Serial Number (hex): 4F1A2B3C4D5E6F708192A3B4C5D6E7F8\n'
@@ -174,7 +215,9 @@ class Detection(unittest.TestCase):
                              ('# 2026-11-27 10:00:00 by RouterOS 7.16\n/ppp secret\nadd name=a password=Ros1Pw\n',
                               'Ros1Pw'),
                              ('!Version ArubaOS-CX GL.10.13\nradius-server host 10.1.1.1 key plaintext CxRad1\n',
-                              'CxRad1')):
+                              'CxRad1'),
+                             ('!Command: show running-config\n!Running configuration last done at: Wed Dec  2 2026\n'
+                              'key chain KC\n  key 1000\n    key-octet-string 7 NxOctet1\n', 'NxOctet1')):
             self.assertNotIn(secret, mask_any(head))
 
     def test_undetected_text_gets_only_the_net(self):

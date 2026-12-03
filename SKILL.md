@@ -1,6 +1,6 @@
 ---
 name: credveil
-description: "Credential guard for network devices (FortiGate, Cisco, Aruba, Comware, Junos, MikroTik): on/off switch for the session (`/credveil on|off|status`), masked access through `credveil run`/`get`, masking of exports and logs with `credveil mask`. Invoke before a live command on a network device, before reading a raw config export or device log, to set up access to a new device or customer environment, and when the credveil guard blocked a command. Offer it in one line, without invoking, when the conversation heads there: the user plans device troubleshooting, mentions a file with device credentials, or pastes device config or a device secret."
+description: "Credential guard and read-only command filter for network devices (FortiGate, Cisco IOS/Nexus, Aruba, Comware, Junos, MikroTik): on/off switch for the session (`/credveil on|off|status`), masked access through `credveil run`/`get`, masking of exports and logs with `credveil mask`. Invoke before a live command on a network device, before reading a raw config export or device log, to set up access to a new device or customer environment, and when the credveil guard blocked a command. Offer it in one line, without invoking, when the conversation heads there: the user plans device troubleshooting, mentions a file with device credentials, or pastes device config or a device secret."
 ---
 
 # credveil — device access without secrets in the session
@@ -103,8 +103,13 @@ python3 "$N" vendors                                                   # vendor 
 - stderr ends with `credveil: masked <category>=<count>…`. Masked values read `<masked>`,
   `<masked:b64>`, `<masked:known>`, `<masked:private-key>`, `<hex:N>`,
   `<pem:certificate sha=…>`, `<hexdump:N lines>`.
-- credveil does not decide which commands are safe to send: read-only vs. change stays with the
-  operator's rules.
+- **A device is read-only unless the operator lifted it** (`status` shows `read-only` or `FULL
+  ACCESS`). `run` then sends only listed commands, in full words (`show`, not `sh`), one per line,
+  piped only into listed filters. One refused command stops the batch: exit 94, nothing was sent,
+  and stderr says why and what is listed. Rewrite the command, or ask the operator for `allow`,
+  `vdoms` or `read_only` in the inventory. Do not work around a refusal, and do not offer to lift
+  it for a task that only reads.
+- On a `FULL ACCESS` device read-only vs. change stays with the operator's rules.
 
 **Scope: credentials and certificates only.** IPs, hostnames, MACs, serials, SPIs, user and
 group names stay: troubleshooting needs them. So do BGP communities, key ids and the state lines

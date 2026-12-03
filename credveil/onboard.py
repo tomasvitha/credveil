@@ -175,5 +175,8 @@ def run(specs, vendor=None, user=None, port=22, key_file=None, creds=None, conso
     _replace(inv_path, text)
 
     con.say('4/4 Done: ' + ', '.join(pins))
+    con.say('  read-only: only listed show/diagnostic commands are sent' if packs.get(vendor).read_only else
+            f'  read-only, and {vendor} has no command list: nothing is sent until you add one')
+    con.say('  (change in inventory.toml: allow = ["..."] adds commands, read_only = false lifts it)')
     con.say('Tell the agent it can connect.')
     return 0

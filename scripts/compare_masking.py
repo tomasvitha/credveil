@@ -25,7 +25,7 @@ import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-VENDORS = ('generic', 'cli', 'fortios', 'routeros')
+VENDORS = ('generic', 'cli', 'nxos', 'fortios', 'routeros')
 TEST_MODULES = ('test_mask', 'test_corpus', 'test_operational', 'test_families', 'test_must_stay',
                 'test_cli', 'test_claude_code')
 

@@ -245,6 +245,58 @@ vPC keep-alive status             : peer is alive
 key chain KC
   key 1
 ''',
+    'nx-os l2, vpc, interfaces': '''\
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+9    PLK-MSK                          active    Po1, Po35, Eth1/33
+VLAN Type         Vlan-mode
+9    enet         CE
+Port          Native  Status        Port
+              Vlan                  Channel
+Eth1/33       1       trnk-bndl     Po33
+Port          Vlans Allowed on Trunk
+Po33          2-4,9-10
+Port          STP Forwarding
+Po33          2-4,9-10
+        Ports: Po33 is error disabled on 0 vlans
+Legend:
+        * - primary entry, G - Gateway MAC, (R) - Routed MAC, O - Overlay MAC
+        age - seconds since last seen,+ - primary entry using vPC Peer-Link, (T) - True, (F) - False
+   VLAN     MAC Address      Type      age     Secure NTFY Ports
+---------+-----------------+--------+---------+------+----+------------------
+*    9     0009.0f09.0122   dynamic  0         F      F    Po35
++    9     0009.0f09.0320   dynamic  NA        F      F    Po1
+VLAN0009
+  Spanning tree enabled protocol rstp
+  Root ID    Priority    8201
+             Address     0023.04ee.be0a
+             Cost        1
+             Port        4096 (port-channel1)
+Interface        Role Sts Cost      Prio.Nbr Type
+Po1              Root FWD 1         128.4096 (vPC peer-link) Network P2p
+vPC domain id                     : 10
+Peer status                       : peer adjacency formed ok
+Configuration consistency status  : success
+Per-vlan consistency status       : success
+Type-2 inconsistency reason       : Consistency Check Not Performed
+id    Port          Status Consistency Reason                Active vlans
+33    Po33          up     success     success               2-4,9-10
+Name                        Type  Local Value            Peer Value
+STP Mode                    1     Rapid-PVST             Rapid-PVST
+Allowed VLANs               -     2-4,9-10               2-4,9-10
+Group Port-       Type     Protocol  Member Ports
+      Channel
+33    Po33(SU)    Eth      LACP      Eth1/33(P)
+Vlan10 - Group 10 (HSRP-V2) (IPv4)
+  Local state is Active, priority 110 (Cfged 110), may preempt
+  Virtual mac address is 0000.0c9f.f00a (Default MAC)
+2026 Dec  3 08:00:01 PLK-H01 %VPC-6-PEER_KEEP_ALIVE_RECV_SUCCESS: In domain 10, vPC peer keep-alive receive is successful
+Software
+  BIOS: version 05.47
+  NXOS: version 10.3(4a) [Maintenance Release]
+  NXOS image file is: bootflash:///nxos64-cs.10.3.4a.M.bin
+Reason: Reset Requested by CLI command reload
+''',
 }
 
 AOSCX = {

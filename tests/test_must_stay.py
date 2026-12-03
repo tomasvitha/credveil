@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from credveil.mask import Masker, net_mask  # noqa: E402
 
-PACKS = ('generic', 'cli', 'fortios', 'routeros')
+PACKS = ('generic', 'cli', 'nxos', 'fortios', 'routeros')
 
 BOTH = (
     # long hyphenated names: mixed case and digits, but no opaque run

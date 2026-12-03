@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from ..readonly import Commands
+
 
 @dataclass(frozen=True)
 class ApiProfile:
@@ -29,6 +31,7 @@ class Pack:
     fingerprints: tuple = ()            # compiled regexes that identify this system's raw text
     wrap_commands: Optional[Callable] = None  # (cmds, context: dict) -> cmds
     api: Optional[ApiProfile] = None
+    read_only: Optional[Commands] = None    # what a read-only device takes; None: nothing is known
 
 
 _PACKS = {}
