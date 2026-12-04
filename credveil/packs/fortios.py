@@ -62,8 +62,8 @@ def wrap(cmds, context):
 # FortiOS pages `get`/`show` output even in an SSH exec, with or without a pty, and has no
 # per-session switch (`config system console / set output standard` changes the device). Output
 # piped into `grep` is not paged, so a `grep -v` that drops nothing turns the pager off. Measured
-# on FortiOS 7.6.9: the same bytes as unpaged output. `execute` rejects a pipe, and a second
-# grep changes what the first one keeps, so only plain `get`/`show` get it.
+# on FortiOS 7.6.9: the same bytes as unpaged output; 7.4.13 full output too. `execute` rejects
+# a pipe, and a second grep changes what the first one keeps, so only plain `get`/`show` get it.
 UNPAGE = ' | grep -v credveil-unpaged'
 
 
@@ -108,7 +108,7 @@ READ_ONLY = Commands(
        re.compile(r'diagnose sys top [0-9]{1,3} [0-9]{1,3} [1-9][0-9]?'),
        re.compile(r'fnsysctl ifconfig(?: [\w.-]+)?')),
     filters=frozenset({'grep'}),
-    quoted_pipes=True,      # `grep -i "a\|b"`: FortiOS 7.6.9 keeps a quoted `|` in the argument
+    quoted_pipes=True,      # `grep -i "a\|b"`: FortiOS 7.4.13 and 7.6.9 keep a quoted `|`
 )
 
 register(Pack(

@@ -107,7 +107,8 @@ python3 "$N" vendors                                                   # vendor 
   with a script (the guard cannot tell a script that reads `$CREDVEIL_HOME` from one that writes).
 - `--vdom`/`--global` exist where the vendor pack defines a context (FortiOS).
 - `get` is GET only, for vendors with a REST profile (`credveil vendors` marks them).
-- stderr ends with `credveil: masked <category>=<count>…`. Masked values read `<masked>`,
+- stderr ends with `credveil: masked <category>=<count>…` (after exit 95, the
+  `OUTPUT INCOMPLETE` line follows it). Masked values read `<masked>`,
   `<masked:b64>`, `<masked:known>`, `<masked:private-key>`, `<hex:N>`,
   `<pem:certificate sha=…>`, `<hexdump:N lines>`.
 - **A device is read-only unless the operator lifted it** (`status` shows `read-only` or `FULL
