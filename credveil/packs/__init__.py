@@ -30,6 +30,7 @@ class Pack:
     json_secret_keys: frozenset = frozenset()
     fingerprints: tuple = ()            # compiled regexes that identify this system's raw text
     wrap_commands: Optional[Callable] = None  # (cmds, context: dict) -> cmds
+    unpage: Optional[Callable] = None   # (cmd) -> cmd that the device prints without a pager
     api: Optional[ApiProfile] = None
     read_only: Optional[Commands] = None    # what a read-only device takes; None: nothing is known
 

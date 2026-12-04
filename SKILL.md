@@ -82,6 +82,7 @@ N="${CLAUDE_SKILL_DIR}/scripts/credveil.py"    # Windows: python "$N" …   Linu
 # No substitution (the path above starts with /scripts, e.g. in Codex): use the directory this
 # SKILL.md was loaded from instead, e.g. ~/.agents/skills/credveil/scripts/credveil.py
 python3 "$N" status                            # devices and what each still misses
+python3 "$N" list                              # vendor, user, access, credential set per device
 python3 "$N" run <alias> -c 'get system status' -c 'get router info ospf neighbor'
 python3 "$N" run <alias> --vdom Branch <<'EOF'
 get router info ospf neighbor
@@ -97,7 +98,13 @@ python3 "$N" vendors                                                   # vendor 
 
 - One `run` is one SSH exec: all commands, in order, in one CLI session. Verified line by line
   on FortiOS; other CLIs may take one command per exec, so send one `-c` per `run` there.
-  Turn paging off on the device side if output arrives cut by `--More--`.
+  FortiOS `get`/`show` go out with `| grep -v credveil-unpaged` appended, which keeps the
+  device's pager off without a config change. **Exit 95 means the device paged the output**:
+  what is printed stops at `--More--`, and a later command in the same run may be cut too.
+  Narrow the command with a filter or send one command per run; disabling paging on the
+  device is a change, the operator's call.
+- To know a device's vendor, user or credential set, run `list`; do not read `inventory.toml`
+  with a script (the guard cannot tell a script that reads `$CREDVEIL_HOME` from one that writes).
 - `--vdom`/`--global` exist where the vendor pack defines a context (FortiOS).
 - `get` is GET only, for vendors with a REST profile (`credveil vendors` marks them).
 - stderr ends with `credveil: masked <category>=<count>…`. Masked values read `<masked>`,
@@ -105,7 +112,8 @@ python3 "$N" vendors                                                   # vendor 
   `<pem:certificate sha=…>`, `<hexdump:N lines>`.
 - **A device is read-only unless the operator lifted it** (`status` shows `read-only` or `FULL
   ACCESS`). `run` then sends only listed commands, in full words (`show`, not `sh`), one per line,
-  piped only into listed filters. One refused command stops the batch: exit 94, nothing was sent,
+  piped only into listed filters (on FortiOS a quoted `|` inside a grep pattern is part of
+  the pattern: `| grep -i "hostname\|version"`). One refused command stops the batch: exit 94, nothing was sent,
   and stderr says why and what is listed. Rewrite the command, or ask the operator for `allow`,
   `vdoms` or `read_only` in the inventory. Do not work around a refusal, and do not offer to lift
   it for a task that only reads.

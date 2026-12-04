@@ -23,17 +23,21 @@ Exit codes: the remote command's own code (run), 0 (get/mask/audit), or
   92  inventory or usage error
   93  transport error (client missing, timeout, curl failure incl. TLS pin mismatch)
   94  refused, nothing sent: a command outside the list of a read-only device
+  95  output incomplete: the device paged it (`--More--`); the output is printed up to the pager
 """
 import argparse
 import json
 import os
+import re
 import sys
 import tomllib
 
 from . import config, connectors, onboard, packs, readonly, switch
 from .mask import Masker, mask_json
 
-EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT, EXIT_REFUSED = 90, 91, 92, 93, 94
+EXIT_LEAK, EXIT_MASKFAIL, EXIT_USAGE, EXIT_TRANSPORT, EXIT_REFUSED, EXIT_PAGED = 90, 91, 92, 93, 94, 95
+# a pager prompt at the start of a line: `--More--` (FortiOS, IOS, NX-OS), `---(more 45%)---` (Junos)
+PAGER_RE = re.compile(r'^[\s\x08]*-{2,}\s*\(?more\b[^\n]*?-{2,}', re.I | re.M)
 
 
 def emit(vendor, known, res, as_json=False):
@@ -86,10 +90,19 @@ def cmd_run(a):
         if not pack.wrap_commands:
             raise config.UsageError(f'--vdom/--global do not apply to {pack.name} devices')
     readonly.check(d, pack, cmds, ctx)
+    if pack.unpage:
+        cmds = [pack.unpage(c) for c in cmds]
     if ctx:
         cmds = pack.wrap_commands(cmds, ctx)
     res = connectors.get('ssh').run(d, cmds, a.timeout)
-    return emit(d['vendor'], inv.known_secrets(a.alias), res)
+    rc = emit(d['vendor'], inv.known_secrets(a.alias), res)
+    if rc in (EXIT_LEAK, EXIT_MASKFAIL) or not PAGER_RE.search(res.stdout):
+        return rc
+    print('credveil: OUTPUT INCOMPLETE - the device paged it (--More--): what followed the pager was '
+          'dropped, and a later command in the same run may be cut too. Narrow the command (a filter such '
+          'as grep or include) or send one command per run; turning paging off is a device change, the '
+          "operator's call.", file=sys.stderr)
+    return EXIT_PAGED if rc == 0 else rc
 
 
 def cmd_get(a):
@@ -199,11 +212,20 @@ def _access(inv, alias):
     return 'read-only' if packs.get(d['vendor']).read_only or d['allow'] else 'read-only, empty list'
 
 
+def _cred_name(key, value):
+    """`password_file=creds/<name>` names the credential set; its directory stays out, so the
+    line carries no path the guard protects."""
+    if key in config.CRED_KEYS:
+        return f'{key}={os.path.splitext(os.path.basename(value))[0]}'
+    return key
+
+
 def cmd_list(a):
     inv = config.load()
     for alias in sorted(inv.devices):
         d = inv.devices[alias]
-        has = [k for k in ('password_file', 'token_file', 'key_file', 'hostkey', 'tls_pin') if d.get(k)]
+        has = [_cred_name(k, d[k]) for k in ('password_file', 'token_file', 'key_file', 'hostkey', 'tls_pin')
+               if d.get(k)]
         print(f'{alias:24} {d.get("vendor", "?"):10} {d.get("host", "?"):20} {d.get("user", "-"):16} '
               f'{_access(inv, alias):24} {",".join(has)}  {d.get("comment", "")}')
     return 0

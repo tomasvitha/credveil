@@ -59,6 +59,21 @@ def wrap(cmds, context):
     return cmds
 
 
+# FortiOS pages `get`/`show` output even in an SSH exec, with or without a pty, and has no
+# per-session switch (`config system console / set output standard` changes the device). Output
+# piped into `grep` is not paged, so a `grep -v` that drops nothing turns the pager off. Measured
+# on FortiOS 7.6.9: the same bytes as unpaged output. `execute` rejects a pipe, and a second
+# grep changes what the first one keeps, so only plain `get`/`show` get it.
+UNPAGE = ' | grep -v credveil-unpaged'
+
+
+def unpage(cmd):
+    words = cmd.split()
+    if words and words[0].lower() in ('get', 'show') and '|' not in cmd:
+        return cmd + UNPAGE
+    return cmd
+
+
 def _phrases(prefix, text):
     return tuple(f'{prefix} {x.strip()}' for x in text.split(','))
 
@@ -93,6 +108,7 @@ READ_ONLY = Commands(
        re.compile(r'diagnose sys top [0-9]{1,3} [0-9]{1,3} [1-9][0-9]?'),
        re.compile(r'fnsysctl ifconfig(?: [\w.-]+)?')),
     filters=frozenset({'grep'}),
+    quoted_pipes=True,      # `grep -i "a\|b"`: FortiOS 7.6.9 keeps a quoted `|` in the argument
 )
 
 register(Pack(
@@ -102,6 +118,7 @@ register(Pack(
     json_secret_keys=SECRET_KEYS,
     fingerprints=fingerprints(r'^#config-version=F', r'^config system global\s*$'),
     wrap_commands=wrap,
+    unpage=unpage,
     read_only=READ_ONLY,
     api=ApiProfile(prefixes=('/api/v2/monitor/', '/api/v2/cmdb/', '/api/v2/log/'),
                    context_param='vdom', forbidden_params=('access_token',)),

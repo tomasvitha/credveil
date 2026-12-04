@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from credveil import cli, connectors, packs, readonly  # noqa: E402
 from credveil.connectors import Result  # noqa: E402
 
+UNPAGE = ' | grep -v credveil-unpaged'          # FortiOS: output piped into grep is not paged
+
 ALLOWED = {
     'nxos': ('show version', 'SHOW  vlan id 9', 'show running-config | section bgp', 'ping 192.0.2.1 vrf management',
              'show mac address-table vlan 9 | include Po1 | count', 'show vpc | json-pretty', 'terminal length 0',
@@ -26,7 +28,8 @@ ALLOWED = {
                 'diagnose sniffer packet any "icmp" 4 10', 'diagnose debug flow filter addr 192.0.2.1',
                 'diagnose debug flow trace start 20', 'diagnose debug enable', 'diagnose debug disable',
                 'diagnose debug reset', 'diagnose sys session filter clear', 'diagnose vpn tunnel list name HQ',
-                'diagnose sys top 5 20 1'),
+                'diagnose sys top 5 20 1', 'get system status | grep -i "hostname\\|version\\|current HA"',
+                "get system status | grep -i 'hostname|version'", 'get system status | grep "it\'s|x"'),
 }
 REFUSED_EVERYWHERE = ('configure terminal', 'conf t', 'reload', 'write memory', 'showtech', 'sh version', '', ' ',
                       'show version ; configure terminal', 'show version;reload', 'show version\nreload',
@@ -39,8 +42,9 @@ REFUSED = {
              'show version | sort -o x', 'run bash', 'bash', 'python', 'guestshell', 'copy running-config startup-config',
              'clear counters', 'debug ip bgp all', 'show tech-support', 'show tech-support details | no-more',
              'install all nxos x', 'terminal event-manager bypass', 'attach module 1', 'reload module 1',
-             'no page', 'show run | include a|b'),
+             'no page', 'show run | include a|b', 'show run | include "a|vsh"'),
     'ios': ('show running-config | redirect tftp://192.0.2.9/x', 'show version | append flash:x', 'tclsh', 'more x',
+            'show version | include "a|redirect x"',
             'show version | format x', 'show tech-support', 'copy run start', 'debug all', 'test crash'),
     'aos-cx': ('show tech all local-file', 'show version | redirect x', 'no pager', 'no page x', 'start-shell',
                'boot system', 'no vlan 10', 'diagnostics'),
@@ -52,7 +56,10 @@ REFUSED = {
                 'diagnose debug application ike -1', 'diagnose sniffer packet any', "diagnose sniffer packet any 'icmp' 4",
                 "diagnose sniffer packet any 'icmp' 4 0", "diagnose sniffer packet any 'icmp' 4 99999",
                 'diagnose debug flow trace start', 'diag sys session list', 'exec ping 192.0.2.1',
-                'fnsysctl ifconfig port1 down', 'fnsysctl kill 1', 'get system status | tee'),
+                'fnsysctl ifconfig port1 down', 'fnsysctl kill 1', 'get system status | tee',
+                'get system status | grep "a|b" | tee x', 'get system status | grep "a | tee x',
+                'get "x|y" | grep a', 'get system status | grep "a\\" | tee "', "get system status | grep 'a\\' | tee '",
+                'get system status | grep a|tee', 'show "x | grep y"'),
 }
 
 
@@ -152,8 +159,17 @@ class Run(unittest.TestCase):
             self.assertIn('vdoms', err)
         self.assertEqual(self.run_cli(dev, 'run', 'd', '--vdom', 'root', '-c', 'get system status')[0], 0)
         self.assertEqual(self.run_cli(dev, 'run', 'd', '--global', '-c', 'get system status')[0], 0)
-        self.assertEqual(self.sent, [['config vdom', 'edit root', 'get system status', 'end'],
-                                     ['config global', 'get system status', 'end']])
+        self.assertEqual(self.sent, [['config vdom', 'edit root', 'get system status' + UNPAGE, 'end'],
+                                     ['config global', 'get system status' + UNPAGE, 'end']])
+
+    def test_fortios_get_and_show_are_sent_unpaged(self):
+        cmds = ['get system status', 'show firewall policy', 'get system status | grep -i "a\\|b"',
+                'execute ping 192.0.2.1', 'diagnose sys ha status']
+        rc, _, _ = self.run_cli('vendor = "fortios"\n', 'run', 'd', *[x for c in cmds for x in ('-c', c)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.sent, [[cmds[0] + UNPAGE, cmds[1] + UNPAGE] + cmds[2:]])
+        self.run_cli('vendor = "nxos"\n', 'run', 'd', '-c', 'show version')
+        self.assertEqual(self.sent[-1], ['show version'])      # only a pack that defines it
 
     def test_the_wrapper_cannot_be_typed(self):
         rc = self.run_cli('vendor = "fortios"\n', 'run', 'd', '-c', 'config global', '-c', 'get system status')[0]

@@ -35,13 +35,24 @@ for what was seen in use.
 - Fix idea: a FortiOS-pack exemption for `hash=` inside session-list lines. It is not added to
   the generic exemptions, because `hash` can also label a password hash elsewhere.
 
-### `ssh` — `--More--` paging could split a value (paging seen live with plink, no split value yet)
-- If the device pages output, a secret split around `--More--` is masked only up to the split.
-- Fix idea: disable paging per pack (`terminal length 0`, `config system console / set output
-  standard`) via `wrap_commands`. Check first whether plink `-m` allocates a pty.
+### `guard home` — a read-only script on `inventory.toml` is refused as a write
+- `python -c "import tomllib; print(tomllib.load(open('<home>/inventory.toml','rb')))"`, printing
+  non-secret keys, is refused with "it writes into the credveil configuration".
+- By decision, not a miss: an interpreter that names `$CREDVEIL_HOME` cannot be told reading from
+  writing by string matching (`policy._writes_home`), and an `open(…, 'w')` would look the same.
+- Cost: one blocked call. What the script wanted is in `credveil list` (vendor, user, access, and
+  the credential set by name since 2026-12-04); SKILL.md points there.
 
 ## Closed
 
+- `ssh` — FortiOS paged `run` output after one page and `run` still exited 0 (`show firewall
+  policy`, `get system status`, `get router info routing-table all`). FortiOS pages with and
+  without a pty (`plink -T` measured); `get`/`show` now go out with `| grep -v credveil-unpaged`,
+  which prints the same bytes unpaged (FortiOS 7.6.9), and any pager line left makes `run` exit 95
+  (`test_cli`, `test_readonly.Run`). Not covered: `execute`/`diagnose` output, which takes no grep.
+- `readonly` — `| grep -i "a\|b"` on FortiOS was refused as a pipe into `b`; FortiOS 7.6.9 keeps a
+  quoted `|` in the argument (measured: the union of both greps), so the fortios list splits at
+  pipes outside plain quotes only (`quoted_pipes`; `test_readonly`). Other packs split as before.
 - `guard` — a session no longer turns on because a command names the credveil script (a path in
   a variable, a prompt for another program): `policy.runs_credveil` reads what is run
   (`test_claude_code.UseDetection`). Not seen as a run: the whole command line kept in a variable,

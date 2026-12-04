@@ -76,7 +76,8 @@ class CliE2E(unittest.TestCase):
     def test_run_masks_and_wraps_vdom(self):
         rc, out, err = self.run_cli('run', 'fw', '--vdom', 'Branch', '-c', 'show vpn ipsec phase1-interface')
         self.assertEqual(rc, 0, err)
-        self.assertIn('config vdom | edit Branch | show vpn ipsec phase1-interface | end', out)
+        self.assertIn('config vdom | edit Branch | show vpn ipsec phase1-interface | grep -v credveil-unpaged '
+                      '| end', out)
         self.assertNotIn('Zm9vYmFy', out)
         self.assertNotIn('00112233445566778899', out)
         self.assertIn('spi=8a1b2c3d', out)
@@ -85,7 +86,32 @@ class CliE2E(unittest.TestCase):
     def test_commands_from_stdin(self):
         rc, out, _ = self.run_cli('run', 'fw', stdin='get system status\n\nget router info ospf neighbor\n')
         self.assertEqual(rc, 0)
-        self.assertIn('get system status | get router info ospf neighbor', out)
+        self.assertIn('get system status | grep -v credveil-unpaged | get router info ospf neighbor', out)
+
+    def test_paged_output_is_printed_and_reported_incomplete(self):
+        page = 'Version: FortiGate-VM64 v7.6.9\nHostname: FGT-LAB\n--More-- \r         \r'
+        for out, remote, want, warned in ((page, 0, cli.EXIT_PAGED, True), (page, 3, 3, True),
+                                          ('Hostname: FGT-LAB\n', 0, 0, False),
+                                          ('desc "--More--"\n', 0, 0, False),
+                                          ('---(more 45%)---\n', 0, cli.EXIT_PAGED, True)):
+            with self.subTest(out=out, remote=remote), \
+                    connectors.use('ssh', SimpleNamespace(run=lambda d, c, t: Result(out, '', remote))):
+                rc, got, err = self.run_cli('run', 'fw', '-c', 'diagnose sys ha status')
+                self.assertEqual(rc, want)
+                self.assertIn(out.split('\n')[0], got)
+                self.assertEqual('OUTPUT INCOMPLETE' in err, warned)
+
+    def test_a_leak_in_paged_output_still_withholds(self):
+        with connectors.use('ssh', SimpleNamespace(run=lambda d, c, t: Result(f'x {PW}\n--More-- \n', '', 0))):
+            rc, out, err = self.run_cli('run', 'fw', '-c', 'get system status')
+        self.assertEqual((rc, out), (cli.EXIT_LEAK, ''))
+        self.assertNotIn('INCOMPLETE', err)
+
+    def test_list_names_the_credential_set_not_its_path(self):
+        rc, out, _ = self.run_cli('list')
+        line = next(line for line in out.splitlines() if line.startswith('fw '))
+        self.assertIn('password_file=fw,token_file=fw,tls_pin', line)
+        self.assertNotIn('creds/', out)
 
     def test_known_password_withholds_everything(self):
         rc, out, err = self.run_cli('run', 'leaky', '-c', 'x')

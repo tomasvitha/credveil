@@ -8,7 +8,9 @@ without a list takes only those.
 A phrase is compared word by word from the start of the command, so `show` covers `show version`
 and not `showtech`; abbreviations do not count. What would turn a permitted command into another
 one is refused wherever it stands, quotes included: a second command (`;`, a line break),
-redirection, a pipe into anything but a listed filter.
+redirection, a pipe into anything but a listed filter. A pack whose CLI keeps a quoted `|` inside
+the argument (`quoted_pipes`) may have one in a filter's argument; the quoting must then be plain:
+balanced, no escaped quote, no quoted `|` before the first pipe.
 """
 import re
 from dataclasses import dataclass
@@ -27,10 +29,31 @@ class Commands:
     allow: tuple
     deny: tuple = ()                # exceptions inside `allow`; the operator's own phrases go first
     filters: frozenset = frozenset()
+    quoted_pipes: bool = False      # the CLI does not split at a `|` inside quotes (verified per system)
 
 
 class Refused(Exception):
     """A command that is not on the list of a read-only device (exit 94)."""
+
+
+def _split_pipes(cmd):
+    """The command split at the pipes outside quotes, or None when the quoting is not plain."""
+    parts, cur, quote = [], '', None
+    for i, c in enumerate(cmd):
+        if c == '\\' and cmd[i + 1:i + 2] in ('"', "'"):
+            return None                     # whether `\"` ends the quote differs between CLIs
+        if quote:
+            quote = None if c == quote else quote
+        elif c in '"\'':
+            quote = c
+        elif c == '|':
+            parts.append(cur)
+            cur = ''
+            continue
+        cur += c
+    if quote or '|' in (parts[0] if parts else cur):
+        return None
+    return parts + [cur]
 
 
 def _matches(rule, words, cmd):
@@ -47,7 +70,13 @@ def reason(cmd, commands, extra=()):
     bad = [c for c in (FORBIDDEN if commands else FORBIDDEN_UNKNOWN) if c in cmd]
     if bad:
         return f'it holds {" ".join(bad)} (one plain command only, also inside quotes)'
-    head, *filters = cmd.split('|')
+    if commands and commands.quoted_pipes:
+        parts = _split_pipes(cmd)
+        if parts is None:
+            return 'its quoting is not plain (an unbalanced or escaped quote, or a quoted | before the filter)'
+    else:
+        parts = cmd.split('|')
+    head, *filters = parts
     for f in filters:
         name = (f.split() or [''])[0].lower()
         if name not in commands.filters:
