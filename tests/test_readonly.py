@@ -29,7 +29,7 @@ ALLOWED = {
                 'diagnose debug flow trace start 20', 'diagnose debug enable', 'diagnose debug disable',
                 'diagnose debug reset', 'diagnose sys session filter clear', 'diagnose vpn tunnel list name HQ',
                 'diagnose sys top 5 20 1', 'get system status | grep -i "hostname\\|version\\|current HA"',
-                "get system status | grep -i 'hostname|version'", 'get system status | grep "it\'s|x"'),
+                "get system status | grep -i 'hostname\\|version'", 'get system status | grep "it\'s\\|x"'),
 }
 REFUSED_EVERYWHERE = ('configure terminal', 'conf t', 'reload', 'write memory', 'showtech', 'sh version', '', ' ',
                       'show version ; configure terminal', 'show version;reload', 'show version\nreload',
@@ -59,7 +59,10 @@ REFUSED = {
                 'fnsysctl ifconfig port1 down', 'fnsysctl kill 1', 'get system status | tee',
                 'get system status | grep "a|b" | tee x', 'get system status | grep "a | tee x',
                 'get "x|y" | grep a', 'get system status | grep "a\\" | tee "', "get system status | grep 'a\\' | tee '",
-                'get system status | grep a|tee', 'show "x | grep y"'),
+                'get system status | grep a|tee', 'show "x | grep y"',
+                'get system status | grep "a\\"b" | tee "c" "', "get system status | grep 'a\\'b' | tee 'c' '",
+                'get system status | grep "a|b"', "get system status | grep 'a|b'", 'get system status | grep a"|b"',
+                'get system status | grep "a\\\\|b"', 'get system status | grep "a|execute reboot"'),
 }
 
 

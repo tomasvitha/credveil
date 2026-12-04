@@ -101,8 +101,9 @@ python3 "$N" vendors                                                   # vendor 
   FortiOS `get`/`show` go out with `| grep -v credveil-unpaged` appended, which keeps the
   device's pager off without a config change. **Exit 95 means the device paged the output**:
   what is printed stops at `--More--`, and a later command in the same run may be cut too.
-  Narrow the command with a filter or send one command per run; disabling paging on the
-  device is a change, the operator's call.
+  Narrow the command with a filter, send one command per run, or (IOS, NX-OS, AOS-CX) start the
+  run with `terminal length 0` / `no page`; on FortiOS disabling paging is a device change, the
+  operator's call.
 - To know a device's vendor, user or credential set, run `list`; do not read `inventory.toml`
   with a script (the guard cannot tell a script that reads `$CREDVEIL_HOME` from one that writes).
 - `--vdom`/`--global` exist where the vendor pack defines a context (FortiOS).

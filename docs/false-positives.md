@@ -48,12 +48,14 @@ for what was seen in use.
 - `ssh` — FortiOS paged `run` output after one page and `run` still exited 0 (`show firewall
   policy`, `get system status`, `get router info routing-table all`). FortiOS pages with and
   without a pty (`plink -T` measured); `get`/`show` now go out with `| grep -v credveil-unpaged`,
-  which prints the same bytes unpaged (FortiOS 7.6.9; full output also on 7.4.13, with `--vdom`),
+  which prints the same bytes unpaged (FortiGate 7.6.9; full output also on 7.4.13, with `--vdom`),
   and any pager line left makes `run` exit 95 (`test_cli`, `test_readonly.Run`). Not suffixed:
   `execute` (it rejects a pipe) and `diagnose` (`diagnose sys session list` came unpaged, 7.6.9).
-- `readonly` — `| grep -i "a\|b"` on FortiOS was refused as a pipe into `b`; FortiOS 7.6.9 keeps a
-  quoted `|` in the argument (measured: the union of both greps; the same on 7.4.13), so the fortios list splits at
-  pipes outside plain quotes only (`quoted_pipes`; `test_readonly`). Other packs split as before.
+- `readonly` — `| grep -i "a\|b"` on FortiOS was refused as a pipe into `b`. FortiGate 7.4.13 and
+  7.6.9 keep a quoted `\|` in the argument (measured: the union of both greps), so the fortios
+  list takes a quoted `|` with exactly one backslash before it (`quoted_pipes`; `test_readonly`).
+  A bare quoted `|` (`"a|b"`) gave neither the union nor a literal match, so it stays refused.
+  Other packs split as before. FortiAnalyzer/FortiManager share the pack but were not measured.
 - `guard` — a session no longer turns on because a command names the credveil script (a path in
   a variable, a prompt for another program): `policy.runs_credveil` reads what is run
   (`test_claude_code.UseDetection`). Not seen as a run: the whole command line kept in a variable,

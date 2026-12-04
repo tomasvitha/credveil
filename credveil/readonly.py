@@ -1,4 +1,4 @@
-"""Read-only devices: `credveil run` sends nothing but commands from the pack's list.
+r"""Read-only devices: `credveil run` sends nothing but commands from the pack's list.
 
 For an account that may write where the agent must not. A device is read-only unless the operator
 puts `read_only = false` into the inventory, which the agent cannot edit. The pack names the
@@ -8,9 +8,10 @@ without a list takes only those.
 A phrase is compared word by word from the start of the command, so `show` covers `show version`
 and not `showtech`; abbreviations do not count. What would turn a permitted command into another
 one is refused wherever it stands, quotes included: a second command (`;`, a line break),
-redirection, a pipe into anything but a listed filter. A pack whose CLI keeps a quoted `|` inside
-the argument (`quoted_pipes`) may have one in a filter's argument; the quoting must then be plain:
-balanced, no escaped quote, no quoted `|` before the first pipe.
+redirection, a pipe into anything but a listed filter. A pack whose CLI keeps a quoted `\|` inside
+the argument (`quoted_pipes`) may have one in a filter's argument, the alternation of grep; the
+quoting must then be plain: balanced, no escaped quote, no quoted `|` before the first pipe, and
+inside quotes no `|` without exactly one backslash before it.
 """
 import re
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ class Commands:
     allow: tuple
     deny: tuple = ()                # exceptions inside `allow`; the operator's own phrases go first
     filters: frozenset = frozenset()
-    quoted_pipes: bool = False      # the CLI does not split at a `|` inside quotes (verified per system)
+    quoted_pipes: bool = False      # the CLI does not split at a `\|` inside quotes (verified per system)
 
 
 class Refused(Exception):
@@ -43,6 +44,9 @@ def _split_pipes(cmd):
         if c == '\\' and cmd[i + 1:i + 2] in ('"', "'"):
             return None                     # whether `\"` ends the quote differs between CLIs
         if quote:
+            # only `\|` was measured as kept; a bare or `\\|` quoted pipe behaves otherwise
+            if c == '|' and not (cur.endswith('\\') and not cur.endswith('\\\\')):
+                return None
             quote = None if c == quote else quote
         elif c in '"\'':
             quote = c
@@ -73,7 +77,8 @@ def reason(cmd, commands, extra=()):
     if commands and commands.quoted_pipes:
         parts = _split_pipes(cmd)
         if parts is None:
-            return 'its quoting is not plain (an unbalanced or escaped quote, or a quoted | before the filter)'
+            return ('its quoting is not plain (an unbalanced or escaped quote, a quoted | before the filter, '
+                    'or a quoted | without one \\ before it)')
     else:
         parts = cmd.split('|')
     head, *filters = parts

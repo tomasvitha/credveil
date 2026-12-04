@@ -100,8 +100,9 @@ def cmd_run(a):
         return rc
     print('credveil: OUTPUT INCOMPLETE - the device paged it (--More--): what followed the pager was '
           'dropped, and a later command in the same run may be cut too. Narrow the command (a filter such '
-          'as grep or include) or send one command per run; turning paging off is a device change, the '
-          "operator's call.", file=sys.stderr)
+          'as grep or include), send one command per run, or start the run with the session paging-off '
+          'command where the list has one (`terminal length 0`, `no page`); on FortiOS paging off is a '
+          "device change, the operator's call.", file=sys.stderr)
     return EXIT_PAGED if rc == 0 else rc
 
 
@@ -216,7 +217,7 @@ def _cred_name(key, value):
     """`password_file=creds/<name>` names the credential set; its directory stays out, so the
     line carries no path the guard protects."""
     if key in config.CRED_KEYS:
-        return f'{key}={os.path.splitext(os.path.basename(value))[0]}'
+        return f'{key}={os.path.splitext(os.path.basename(str(value)))[0]}'
     return key
 
 
