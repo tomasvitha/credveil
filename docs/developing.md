@@ -18,7 +18,7 @@ command.
 | anything | `python3 -m unittest discover tests`, as its own command | its exit code |
 | a masking rule, a pack, the engine | `python3 scripts/compare_masking.py` | every difference, `now printed` first |
 | a read-only list | `tests/test_readonly.py` | that each writing form of a listed branch is among the refused |
-| the adapter, the policy, the wiring | `tests/e2e_hooks.sh` | each line against the `want:` beside it |
+| the adapter, the policy, the wiring | `tests/e2e_hooks.sh` | each line against the `want:` beside it, and its exit |
 | `onboard`, the SSH transport | push the branch | the CI job `onboard-e2e`, on both systems |
 
 `compare_masking.py` runs the previous revision and the working tree over every string the tests
