@@ -1,7 +1,8 @@
 """FortiOS (FortiGate, FortiAnalyzer, FortiManager): `set <key> <value>` inside `config` paths.
 
-SNMP v1/v2c community names are not masked here (design decision: not a secret); the cli pack
-masks them in SNMP config statements only, routeros under `/snmp community`. `ENC` blobs are caught by the generic rules whatever the key.
+SNMP v1/v2c community names are masked as `set name` directly under `config system snmp community`
+(they grant read access in clear text); `config hosts` inside it and BGP communities stay. `ENC`
+blobs are caught by the generic rules whatever the key.
 """
 import re
 
@@ -17,6 +18,7 @@ SECRET_KEYS = frozenset({
     'authkey', 'enckey'})                        # `config vpn ipsec manualkey`
 SECRET_SUFFIXES = ('-password', '-passwd', '-pwd', '-secret', '-private-key', '-key-string')
 NOT_SECRET_PATHS = ('gui-dashboard',)        # dashboard widgets use `key` as a field name
+SNMP_COMMUNITY = 'system snmp community'   # its `set name` is the v1/v2c community string
 
 SET_RE = re.compile(r'^(\s*set\s+)([A-Za-z0-9_-]+)(\s+)(.+?)\s*$')
 IKE_KEY = RegexRule(re.compile(
@@ -31,6 +33,8 @@ def is_secret(path, key, val):
         return True
     if any(n in path for n in NOT_SECRET_PATHS):
         return False
+    if key == 'name' and (path == SNMP_COMMUNITY or path.endswith('/' + SNMP_COMMUNITY)):
+        return True
     return key in SECRET_KEYS or key.startswith('hostkey-') or key.endswith(SECRET_SUFFIXES)
 
 

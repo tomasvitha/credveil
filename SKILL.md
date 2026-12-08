@@ -125,7 +125,8 @@ python3 "$N" vendors                                                   # vendor 
 group names stay: troubleshooting needs them. So do BGP communities, key ids and the state lines
 of routing, interface and VPN output (`tests/test_operational.py` holds the shapes that must come
 out unchanged). SNMP v1/v2c community names are masked on lines that name SNMP (`snmp-server
-community …`, `set snmp community …`); in `show` output and Junos curly blocks they pass.
+community …`, `set snmp community …`) and on FortiOS under `config system snmp community`; in
+other `show` output and Junos curly blocks they pass.
 
 **A piece of a config has no header to recognise it by**, so the output net gives it only the
 unambiguous rules: plain-text passwords and PSKs in it pass. Read raw exports and their excerpts

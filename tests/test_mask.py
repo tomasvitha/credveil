@@ -67,11 +67,10 @@ FORTIOS_SHOW_SECRETS = [
     'SH2UGxhbnRlZEFkbWluSGFzaFBsYW50ZWRBZG1pbkhhc2g=',
     'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A=',
     'AbCdEf123456GhIjKl789012MnOpQr345678StUv', 'Qk1sZ3d4eXo5ODc2NTQzMjFhYmNkZWZnaGlqa2w',
-    'PlantedPrivBody1', 'PlantedPrivBody2', 'PlantedCertBody1']
+    'PlantedPrivBody1', 'PlantedPrivBody2', 'PlantedCertBody1', 'PlantedCommunity1']
 FORTIOS_SHOW_KEEP = ['edit "S2S-TEST"', 'set remote-gw 203.0.113.10', 'set authmethod psk',
                      'set server "10.0.0.5"', 'set ip 10.9.9.9 255.255.255.255',
-                     'set alias "uplink-isp"', 'set accprofile "super_admin"', 'edit "fw-cert"',
-                     'set name "PlantedCommunity1"']  # v1/v2c community: not a secret (design decision)
+                     'set alias "uplink-isp"', 'set accprofile "super_admin"', 'edit "fw-cert"']
 
 FORTIOS_TUNNEL_LIST = '''\
 list all ipsec tunnel in vd 3

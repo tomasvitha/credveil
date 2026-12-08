@@ -45,6 +45,15 @@ for what was seen in use.
 
 ## Closed
 
+- `generic`/`outnet` — a local path of 60+ characters without spaces
+  (`C:/Users/<u>/AppData/Local/Temp/claude/s/<digits>/scratchpad/s7/x_static.out`) printed as
+  `C:<masked:b64>_static.out`. A run of four or more `/` segments of at most three words each is
+  a path, not base64 (`test_operational.LOCAL`; 200,000 random blobs, none taken for a path).
+  The `PATH` entry above, with spaces in it, is not covered.
+- `pack fortios` — SNMP v1/v2c community names passed in `show system snmp community` (a relay
+  kept them out of its reply by hand). Reversed the earlier "not a secret" decision: `set name`
+  directly under `config system snmp community` is masked, `config hosts` and BGP community lists
+  stay (`test_corpus`).
 - `ssh` — FortiOS paged `run` output after one page and `run` still exited 0 (`show firewall
   policy`, `get system status`, `get router info routing-table all`). FortiOS pages with and
   without a pty (`plink -T` measured); `get`/`show` now go out with `| grep -v credveil-unpaged`,

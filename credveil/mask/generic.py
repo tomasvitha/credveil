@@ -98,6 +98,22 @@ def b64_suspicious(tok):
             and sum(c.isdigit() for c in tok) >= 3)
 
 
+# A new word inside a path segment: a capital after a non-capital, a letter after a digit.
+_WORD_START = re.compile(r'(?<=[^A-Z])[A-Z]|(?<=[0-9])[A-Za-z]')
+
+
+def _path_like(tok):
+    """True for a local path (`/Users/x/AppData/Local/Temp/.../s7/x`): four or more segments, each
+    at most three words. A base64 blob holds a `/` about once in 64 characters, and a segment of it
+    switches case and digits far more often."""
+    parts = tok.split('/')
+    return '+' not in tok and len(parts) >= 4 and all(len(_WORD_START.findall(p)) <= 2 for p in parts)
+
+
+def _b64_blob(tok):
+    return b64_suspicious(tok) and not _path_like(tok)
+
+
 @dataclass(frozen=True)
 class Rule:
     category: str
@@ -232,11 +248,11 @@ _BACKSTOPS = (
     Rule('hex', LONGHEX_RE, lambda m: f'<hex:{len(m.group(0))}>', tiers=(FULL,), backstop=True),
     Rule('b64', B64URL_RE, lambda m: '<masked:b64>' if _URLSAFE.search(m.group(0)) and _opaque(m.group(0)) else None,
          tiers=(FULL,), backstop=True),
-    Rule('b64', B64_RE, lambda m: '<masked:b64>' if b64_suspicious(m.group(0)) else None,
+    Rule('b64', B64_RE, lambda m: '<masked:b64>' if _b64_blob(m.group(0)) else None,
          tiers=(FULL,), backstop=True),
     # the net: longer, and no exemption after a label, since any text may carry any label
     _r('b64', r'(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{60,}={0,2}(?![A-Za-z0-9+/=])',
-       lambda m: '<masked:b64>' if b64_suspicious(m.group(0)) else None, tiers=(NET,)),
+       lambda m: '<masked:b64>' if _b64_blob(m.group(0)) else None, tiers=(NET,)),
 )
 
 

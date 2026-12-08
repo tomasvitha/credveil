@@ -51,6 +51,18 @@ LEAKS = [
          'snmp-server community Comm1RO ro\nno snmp-server community Comm2Old\n'
          'snmp-agent community write Comm3Rw\nset snmp community Comm4Jun authorization read-only\n',
          ('Comm1RO', 'Comm2Old', 'Comm3Rw', 'Comm4Jun'), ('snmp-server community', 'authorization read-only')),
+    Case('FortiOS show system snmp community (global and in a VDOM wrapper)', 'fortios',
+         'config system snmp community\n    edit 1\n        set name "FgComm1"\n        config hosts\n'
+         '            edit 1\n                set ip 192.0.2.50 255.255.255.255\n            next\n'
+         '        end\n        set query-v2c-port 161\n    next\n    edit 2\n        set name FgComm2\n    next\nend\n'
+         'config global\nconfig system snmp community\n    edit 3\n        set name "FgComm3"\n    next\nend\nend\n'
+         'config router community-list\n    edit "CL-1"\n        config rule\n            edit 1\n'
+         '                set action permit\n                set match "65000:100"\n            next\n'
+         '        end\n    next\nend\nconfig system snmp user\n    edit "snmpv3mon"\n        set status enable\n'
+         '    next\nend\n',
+         ('FgComm1', 'FgComm2', 'FgComm3'),
+         ('set ip 192.0.2.50 255.255.255.255', 'set query-v2c-port 161', 'edit "CL-1"', 'set match "65000:100"',
+          'edit "snmpv3mon"')),
     Case('Comware simple authentication', 'comware', ' authentication-mode simple plain SimplePw1\n',
          ('SimplePw1',), ('authentication-mode simple plain',)),
     Case('FortiOS manual IPsec keys', 'fortios',

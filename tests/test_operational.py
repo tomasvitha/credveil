@@ -528,7 +528,16 @@ set [ find default=yes ] enc-algorithms=aes-256-cbc pfs-group=modp2048
 ''',
 }
 
-BLOCKS = (('ios', IOS), ('nxos', NXOS_EVPN), ('aos-cx', AOSCX), ('comware', COMWARE), ('junos', JUNOS),
+# Local paths an agent prints around device output: slash-separated runs of 60+ characters that
+# look like base64 to the backstops (a relay saw `C:<masked:b64>_static.out`).
+LOCAL = {
+    'scratchpad and home paths': '''saved C:/Users/someone/AppData/Local/Temp/claude/s/771745189456/scratchpad/s7/x_static.out (4123 bytes)
+/home/someone/Documents/Claude/credveil-dev/tests/fixtures/FortiGate400F/run2/routes.txt
+cat /c/Users/someone/AppData/Local/Temp/claude/s/123456789012/scratchpad/s8/hzs_bgp_adv.out
+''',
+}
+
+BLOCKS = (('generic', LOCAL), ('ios', IOS), ('nxos', NXOS_EVPN), ('aos-cx', AOSCX), ('comware', COMWARE), ('junos', JUNOS),
           ('fortios', FORTIOS), ('routeros', ROUTEROS))
 
 
