@@ -106,7 +106,7 @@ user, turns it off.
 
 | Entry | Why it is needed | What it can do | What it cannot do |
 |---|---|---|---|
-| `PreToolUse` → `pre` | Keeps the credential files out of the session, and device access on the masked path. | **Always:** refuse a call that reads a credential file, writes into `$CREDVEIL_HOME`, or sets `CREDVEIL_HOME`. **Session on:** also refuse a direct `ssh`/`plink`/`curl`/… to an inventory device, and append one fixed `echo` to each Bash command (see the allow rule). | Approve anything: it never returns a permission decision, so every call still goes through Claude Code's own permission check. It reads the inventory (never a credential file) and writes only in `$CREDVEIL_HOME/state/`: the session's state file, and it deletes state files older than 30 days. |
+| `PreToolUse` → `pre` | Keeps the credential files out of the session, and device access on the masked path. | **Always:** refuse a call that reads a credential file, writes into `$CREDVEIL_HOME`, sets `CREDVEIL_HOME`, or changes the live checkout or credveil's entries in the settings. **Session on:** also refuse a direct `ssh`/`plink`/`curl`/… to an inventory device, and append one fixed `echo` to each Bash command (see the allow rule). | Approve anything: it never returns a permission decision, so every call still goes through Claude Code's own permission check. It reads the inventory (never a credential file) and writes only in `$CREDVEIL_HOME/state/`: the session's state file, and it deletes state files older than 30 days. |
 | `PostToolUse` → `post` | The output net: secrets in the output of `cat`, `grep` or any other tool never reach the model. | **Session on:** replace secrets in the tool output the model is about to see with markers such as `<masked>`. To recognise the devices' own passwords it reads the credential files, locally. | Touch the file or the command: only the text shown to the model changes. Does nothing in a session that is not on. |
 | `UserPromptExpansion` → `prompt` | The off switch must be something only the user can reach. | Write `on` or `off` into the session's state file when the user types `/credveil …`. | Fire for anything the model does: Claude Code raises this event for typed commands only, which is why an agent cannot switch the guard off. It never blocks a prompt. |
 | `permissions.allow` rule | Claude Code lets a hook mask the output of successful calls only. So that a failing command's output is masked too, `pre` appends `echo "[credveil: exit code $?]"`: the call succeeds, and the real exit code is its last line. Claude Code checks every part of a command, so without the rule each Bash call of an on-session asks for approval of that `echo`. | Let exactly this one command run without a prompt. It prints the previous command's exit code. | Allow anything else: the rule has no wildcard and matches this text only. The command the model wrote is still checked as before. Not needed in auto mode, harmless there. |
@@ -181,7 +181,8 @@ Addresses that reach inventory devices under another name (FQDNs, HA peers) go i
 git -C ~/.claude/skills/credveil pull
 ```
 
-Then compare `settings.json` with step 3. Do both in one go: the code and the entries belong
+The guard lets `git pull`, `fetch` and reading commands through in the live checkout and refuses
+the rest (checkout, reset, edits). Then compare `settings.json` with step 3. Do both in one go: the code and the entries belong
 together. The skill directory is live, so it only ever fast-forwards; changes to credveil are
 made in another checkout (`docs/developing.md`).
 
@@ -196,7 +197,8 @@ every session.
 
 ## Removing
 
-Delete the three hook entries and the allow rule from `settings.json` and remove the clone.
+The operator does this: the guard refuses it to an agent. Delete the three hook entries and the
+allow rule from `settings.json` and remove the clone.
 `~/.config/credveil/` holds the inventory, the credential files and the session state; it is the
 operator's to keep or delete.
 

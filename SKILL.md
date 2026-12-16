@@ -90,7 +90,7 @@ diagnose vpn tunnel list name S2S-HQ
 EOF
 python3 "$N" run <alias> --global -c 'get system ha status'
 python3 "$N" get <alias> /api/v2/monitor/router/ipv4 --vdom Branch -p filter=type==ospf
-python3 "$N" mask --vendor fortios export.conf > export.masked.conf   # then read the masked copy
+python3 "$N" mask --vendor fortios export.conf > export.masked.conf   # then read the masked copy; no --vendor: by the header
 python3 "$N" mask --alias <alias> capture.log > capture.masked.log     # adds that device's own credentials
 python3 "$N" audit --vendor aos-cx raw1.cfg raw2.cfg                   # counts + line numbers only; --alias too
 python3 "$N" vendors                                                   # vendor names it knows
@@ -107,6 +107,8 @@ python3 "$N" vendors                                                   # vendor 
 - To know a device's vendor, user or credential set, run `list`; do not read `inventory.toml`
   with a script (the guard cannot tell a script that reads `$CREDVEIL_HOME` from one that writes).
 - `--vdom`/`--global` exist where the vendor pack defines a context (FortiOS).
+- `mask` on stderr says which system it recognised. `system not recognised` means a device config in
+  that file still shows its plain-text passwords: name the system with `--vendor` before reading it.
 - `get` is GET only, for vendors with a REST profile (`credveil vendors` marks them).
 - stderr ends with `credveil: masked <category>=<count>…` (after exit 95, the
   `OUTPUT INCOMPLETE` line follows it). Masked values read `<masked>`,
@@ -139,11 +141,12 @@ switch decides what they do.
 
 | Hook | Session never used credveil, or off | Session on |
 |---|---|---|
-| `pre` | blocks reads of credential files, writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME` | also blocks ssh/plink/curl/… **in command position** to an inventory host |
+| `pre` | blocks reads of credential files (a recursive search or a wildcard above them too), writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME`, changes to this skill's live code and to credveil's hooks in the Claude Code settings | also blocks ssh/plink/curl/… **in command position** to an inventory host |
 | `post` | nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
 | `prompt` | `/credveil on` and `/credveil off` typed by the user | the same |
 
-String matching, a seatbelt not a sandbox.
+String matching, a seatbelt not a sandbox. Claude Code settings are changed with the Edit tool (from
+the shell every write to them is refused); the live code only by `git pull --ff-only`.
 
 - **While the session is on, every Bash call ends with `[credveil: exit code N]` and a failing
   command comes back as ordinary output**: read the exit code there. (Claude Code lets no hook

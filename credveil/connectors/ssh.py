@@ -18,6 +18,16 @@ from . import Result, TransportError, decode, register
 WINDOWS = os.name == 'nt'
 NO_MATCH = 'SHA256:' + 'A' * 43           # a pin no real key has
 
+# ssh runs a ProxyJump as a second ssh with the same environment; its prompt names the jump host
+# (`user@jump's password:`, `(user@jump) Password:`), which must not get the device's password.
+ASKPASS = '''#!/bin/sh
+case "$1" in
+    *"@credveil-pinned'"*|*"@credveil-pinned)"*|*"@$CREDVEIL_HOST'"*|*"@$CREDVEIL_HOST)"*) ;;
+    *@*) exit 1 ;;
+esac
+exec cat "$CREDVEIL_PWFILE"
+'''
+
 
 def _which(*names):
     for n in names:
@@ -58,7 +68,10 @@ def argv(d, cmdfile, tmp):
     else:
         raise config.UsageError(f'device {d["alias"]!r}: no hostkey pin (run: credveil hostkey {d["alias"]})')
     a = [_which('ssh'), '-T', '-p', port, '-o', 'StrictHostKeyChecking=yes', '-o', f'UserKnownHostsFile={kh}',
-         '-o', 'BatchMode=no' if pw else 'BatchMode=yes', '-o', 'NumberOfPasswordPrompts=1']
+         '-o', 'BatchMode=no' if pw else 'BatchMode=yes', '-o', 'NumberOfPasswordPrompts=1',
+         # the user's ssh_config still applies, but must not leave a logged-in connection behind for
+         # others to use, nor hand the agent to the device
+         '-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'ForwardAgent=no', '-o', 'PermitLocalCommand=no']
     if d.get('hostkey'):
         a += ['-o', 'HostKeyAlias=credveil-pinned', '-o', 'GlobalKnownHostsFile=/dev/null']
     if pw and not d.get('key_file'):
@@ -69,9 +82,10 @@ def argv(d, cmdfile, tmp):
     if pw:
         helper = os.path.join(tmp, 'askpass.sh')
         with open(helper, 'w') as fh:
-            fh.write('#!/bin/sh\nexec cat "$CREDVEIL_PWFILE"\n')
+            fh.write(ASKPASS)
         os.chmod(helper, 0o700)
         env = dict(os.environ, SSH_ASKPASS=helper, SSH_ASKPASS_REQUIRE='force', CREDVEIL_PWFILE=pw,
+                   CREDVEIL_HOST=host.lower(),      # ssh prints it so
                    DISPLAY=os.environ.get('DISPLAY', 'credveil:0'))
     # OpenSSH sends the remote command as one string; verified line by line on FortiOS only.
     with open(cmdfile, encoding='utf-8') as fh:

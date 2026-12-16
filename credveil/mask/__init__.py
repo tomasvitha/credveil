@@ -15,6 +15,10 @@ __all__ = ['MASK', 'Masker', 'mask_json', 'net_mask', 'mask_any', 'mask_statemen
 def mask_any(text, known=()):
     """Mask text of unknown origin: the full pack when a fingerprint names the system, else the net."""
     from .. import packs
+    if isinstance(text, str) and '\0' in text:      # UTF-16 read as bytes: `p\\0a\\0s\\0s`
+        plain = text.replace('\0', '')
+        masked = mask_any(plain, known)
+        return text if masked == plain else masked
     pack = packs.detect(text) if isinstance(text, str) else None
     if pack is None:
         return net_mask(text, known)

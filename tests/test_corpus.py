@@ -161,6 +161,46 @@ LEAKS = [
          'fcsp dhchap password 7 NxFcsp1\nvtp password NxVtp1\n',
          ('NxHash1', 'NxTac1', 'NxRad1', 'NxComm1', 'NxTrap1', 'a667d47acc18', 'NxFcsp1', 'NxVtp1'),
          ('role network-admin', 'timeout 5', 'group network-operator', 'udp-port 163', 'neighbor 192.0.2.3')),
+    Case('IOS enable password per level, 9800 PSK, DMVPN, IS-IS', 'ios',
+         'enable password level 15 7 EnLvl1pw\nenable secret level 5 0 EnLvl2pw\n'
+         ' security wpa psk set-key ascii 0 WlcPsk1x\n ip nhrp authentication NhrpKey1\n'
+         ' area-password IsisArea1\n domain-password IsisDom1 authenticate snp validate\n',
+         ('EnLvl1pw', 'EnLvl2pw', 'WlcPsk1x', 'NhrpKey1', 'IsisArea1', 'IsisDom1'),
+         ('level 15 7', 'psk set-key ascii 0', 'authenticate snp validate')),
+    Case('AOS-S encrypt-credentials', 'aos-s', 'radius-server host 192.0.2.1 encrypted-key "Abc1defghijk="\n',
+         ('Abc1defghijk',), ('host 192.0.2.1',)),
+    Case('Comware RADIUS scheme and IS-IS', 'comware',
+         ' key authentication simple CwAuth1\n key accounting simple CwAcct1\n key authentication CwOld1\n'
+         ' area-authentication-mode md5 plain CwIsis1\n',
+         ('CwAuth1', 'CwAcct1', 'CwOld1', 'CwIsis1'), ('key accounting simple',)),
+    Case('RouterOS dotted parameters and wrapped lines', 'routeros',
+         '/interface wifi\nset [ find ] configuration.ssid=x security.passphrase="Wifi Pass1" disabled=no\n'
+         '/ppp secret\nadd name=a password=\\\n    RosCut1 service=l2tp\nadd name=b password=\\\n    "Ros Cut2" service=l2tp\n'
+         'add name=c password="Ros Cu\\\n    t3tail x" service=pptp\nadd name=d password=RosCu\\\n    t4tail service=sstp\n'
+         '/snmp community\nset [ find default=yes ] name=\\\n    RosComm5\n/ip route\nadd dst-address=10.0.0.0/8 gateway=10.1.1.1\n',
+         ('Wifi', 'Pass1', 'RosCut1', 'Ros Cut2', 'Cut2', 'Ros Cu', 't3tail', 'RosCu', 't4tail', 'RosComm5'),
+         ('configuration.ssid=x', 'disabled=no', 'service=l2tp', 'service=pptp', 'service=sstp', 'gateway=10.1.1.1')),
+    Case('FortiOS automation actions', 'fortios',
+         'config system automation-action\n    edit "t"\n        set uri "hooks.slack.com/services/T0AB12CD3/B0AB12CD3/PlantedHook0123456789"\n'
+         '        config http-headers\n            edit 1\n                set key "X-Auth"\n                set value "HdrTok1"\n'
+         '            next\n            edit 2\n                set key "Content-Type"\n                set value "application/json"\n',
+         ('PlantedHook', 'HdrTok1'), ('hooks.slack.com/services/', 'set key "X-Auth"', 'application/json')),
+    Case('FortiOS plain-text keys and the config error log', 'fortios',
+         'config user tacacs+\n    edit "t"\n        set secondary-key PlainSec1\n'
+         '>>> "set" "psksecret" "ErrLog1" @ root.vpn.ipsec.phase1-interface.x:failed command (error -61)\n'
+         '>>> "set" "snmp-index" "24" @ global.system.interface.x:command parse error (error -61)\n',
+         ('PlainSec1', 'ErrLog1'), ('"snmp-index" "24"', 'phase1-interface.x')),
+    Case('FortiOS diagnose vpn ike gateway list, IKEv1', 'fortios',
+         '  proposal: aes128-sha256\n  key: 0f1e2d3c4b5a6978-8796a5b4c3d2e1f0\n  lifetime/rekey: 86400/3000\n',
+         ('0f1e2d3c4b5a6978', '8796a5b4c3d2e1f0'), ('proposal: aes128-sha256', 'lifetime/rekey')),
+    Case('hexdump -C', 'generic', '00000000  70 61 73 73 3d 50 6c 61  6e 74 65 64 48 43 0a 41  |pass=PlantedHC.A|\n'
+         '00000010  42 43 0a                                          |BC.|\n', ('PlantedHC', '70 61 73', '|BC.|')),
+    Case('packet dump with its text column', 'fortios',
+         "2.5 port1 in 192.0.2.1.40000 -> 192.0.2.9.389: psh 1 ack 2\n"
+         '0x0000\t 0009 0f89 10ea 5254 0012 3456 0800 4500\t......RT..4V..E.\n'
+         '0x0010\t 5041 5353 2050 6c61 6e74 6564 0d0a\t\tPASS.Planted..\n0x0020\t 6564 3120 78\t\t\ted1.x\n\n'
+         '3.5 port1 in 192.0.2.1.40000 -> 192.0.2.9.389: ack 3\n',
+         ('Planted', '5041 5353', 'ed1.x'), ('psh 1 ack 2', '389: ack 3')),
 ]
 
 # Text that must come out unchanged (diagnostics the masking used to eat).
@@ -181,6 +221,10 @@ UNCHANGED = [
     Case('tunnel key length', 'fortios', '  dec: spi=8a1b2c3d esp=aes key=16\n', ()),
     Case('aaa and syslog prose', 'ios',
          'aaa authentication login default local\n%SEC-6-IPACCESSLOGP: auth failed for user bob\n', ()),
+    Case('RouterOS wrapped lines without a secret', 'routeros',
+         '/ip firewall filter\nadd action=accept chain=input comment=\\\n    "allow mgmt" src-address=10.0.0.0/8 \\\n    protocol=tcp\n', ()),
+    Case('status prose about keys', 'comware', ' key authentication failed\n key authentication required\n', ()),
+    Case('registers and counters with an offset', 'generic', '0x0010: 12 errors on port 3\n0x00000001 up\n1000: 10 20 30 40 50 60\n', ()),
     Case('shell without secrets', 'generic',
          'export PATH=/usr/bin\nmax_tokens: 100\npassword_file = "creds/fw1.pw"\n', ()),
 ]

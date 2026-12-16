@@ -26,6 +26,7 @@ Exit codes: the remote command's own code (run), 0 (get/mask/audit), or
   95  output incomplete: the device paged it (`--More--`); the output is printed up to the pager
 """
 import argparse
+import codecs
 import json
 import os
 import re
@@ -118,17 +119,40 @@ def cmd_get(a):
     return emit(d['vendor'], inv.known_secrets(a.alias), res, as_json=True)
 
 
+def _decode(name, raw):
+    """Text of a file, its line endings untouched. PowerShell's `>` writes UTF-16, in which no rule
+    would find anything: decoded by its BOM, and refused where NUL bytes say it is something else."""
+    for bom, enc in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'),
+                     (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if raw.startswith(bom):
+            return raw.decode(enc, 'replace')
+    if b'\0' in raw:
+        raise config.UsageError(f'{name}: holds NUL bytes (binary, or UTF-16 without a BOM), so masking would '
+                                f'miss what is in it; convert it to UTF-8 first. Nothing was printed for it')
+    return raw.decode('utf-8', 'replace')
+
+
 def _read_inputs(files):
-    """Raw text with its line endings untouched (newline=''), so `mask` can give them back."""
+    """Raw text with its line endings untouched, so `mask` can give them back."""
     if not files:
-        if hasattr(sys.stdin, 'reconfigure'):
-            sys.stdin.reconfigure(newline='')
-        return [('<stdin>', sys.stdin.read())]
+        raw = sys.stdin.buffer.read() if hasattr(sys.stdin, 'buffer') else sys.stdin.read().encode()
+        return [('<stdin>', _decode('<stdin>', raw))]
     out = []
     for f in files:
-        with open(f, encoding='utf-8', errors='replace', newline='') as fh:
-            out.append((f, fh.read()))
+        with open(f, 'rb') as fh:
+            out.append((f, _decode(f, fh.read())))
     return out
+
+
+def _vendor_of(vendor, name, text):
+    """The vendor asked for, else the one the text's own header names."""
+    if vendor:
+        return vendor
+    found = packs.detect(text)
+    print(f'credveil: {name}: ' + (f'recognised as {found.name}' if found else
+          'system not recognised, only the generic rules were used: plain-text passwords of a device '
+          'config pass them. Name the system with --vendor'), file=sys.stderr)
+    return found.name if found else 'generic'
 
 
 def _eol_of(text):
@@ -138,10 +162,11 @@ def _eol_of(text):
 
 
 def _mask_target(a):
-    """Vendor and known credentials for `mask`/`audit`: `--alias` takes both from the inventory."""
+    """Vendor (None: read it from the text) and known credentials for `mask`/`audit`: `--alias` takes
+    both from the inventory."""
     alias = getattr(a, 'alias', None)
     if not alias:
-        return a.vendor or 'generic', ()
+        return a.vendor, ()
     inv = config.load()
     d = inv.device(alias)
     missing = [k for k in ('password_file', 'token_file') if d.get(k) and not os.path.isfile(d[k])]
@@ -155,7 +180,7 @@ def cmd_mask(a):
     rc = 0
     for name, text in _read_inputs(a.files):
         try:
-            m = Masker(vendor, known=known)
+            m = Masker(_vendor_of(vendor, name, text), known=known)
             masked = m.text(text)
             leaks = m.leaks(masked)      # a known credential that no rule and no encoding covered
         except Exception as e:  # noqa: BLE001 - any failure withholds this file
@@ -175,7 +200,7 @@ def cmd_audit(a):
     """Counts and line numbers only - safe to show an agent, meant for the operator's raw captures."""
     vendor, known = _mask_target(a)
     for name, text in _read_inputs(a.files):
-        m = Masker(vendor, known=known)
+        m = Masker(_vendor_of(vendor, name, text), known=known)
         lines = text.replace('\r\n', '\n').split('\n')
         changed = []
         for i, line in enumerate(lines, 1):

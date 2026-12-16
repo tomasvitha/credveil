@@ -69,7 +69,7 @@ def all_packs():
 
 def detect(text):
     """The pack whose fingerprint matches raw text (a config export), or None."""
-    head = text[:4096]
+    head = text[:4096].lstrip('\ufeff')
     for p in all_packs():
         if any(rx.search(head) for rx in p.fingerprints):
             return p

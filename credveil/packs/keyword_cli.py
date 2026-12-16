@@ -14,7 +14,7 @@ HASH_ALGOS = frozenset({'md5', 'sha', 'sha1', 'sha224', 'sha256', 'sha384', 'sha
 WORDS = KeywordRules(
     secret_words=frozenset({
         'password', 'passwd', 'secret', 'key', 'key-string', 'key-octet-string', 'hex-key', 'pre-shared-key', 'psk', 'passphrase',
-        'encrypted-password', 'authentication-key', 'auth-key', 'md5', 'message-digest-key',
+        'encrypted-password', 'encrypted-key', 'authentication-key', 'auth-key', 'md5', 'message-digest-key',
         'community', 'auth-pass', 'priv-pass', 'auth-password', 'priv-password', 'shared-secret',
         'wpa-passphrase', 'wpa-psk', 'ciphertext', 'tacacs-key', 'radius-key', 'server-key',
         'ike-psk', 'secret-key', 'authentication-password', 'privacy-password', 'enable-password',
@@ -27,12 +27,15 @@ WORDS = KeywordRules(
     not_after={
         'key': {'chain', 'config-key', 'exchange', 'generate', 'pair', 'rsa', 'ec', 'zeroize',
                 'storage', 'source', 'id', 'timeout', 'recovery', 'type', 'string', 'mypubkey',
-                'pubkey', 'import', 'export', 'decrypt', 'param'},
+                'pubkey', 'import', 'export', 'decrypt', 'param',
+                'accounting', 'authorization'},            # Comware RADIUS/HWTACACS schemes: RULES
         'md5': {'key-chain'},                           # `authentication md5 key-chain NAME`
         'passphrase': {'lifetime', 'warntime', 'gracetime'},
         'password': {'manager', 'operator', 'complexity', 'encryption', 'policy', 'minimum-length',
-                     'history', 'aging', 'recovery', 'all', 'port-access', 'include-credentials'},
+                     'level', 'history', 'aging', 'recovery', 'all', 'port-access', 'include-credentials'},
         'pre-shared-key': {'address', 'hostname'},
+        'psk': {'set-key'},                             # RULES
+        'secret': {'level'},                            # `enable secret level 15 …`: RULES
         'authentication-mode': {'scheme', 'none', 'password'},     # Comware line/VTY login mode
     },
     # `community` is a secret only in SNMP statements. Everywhere else it is a BGP community, which
@@ -63,6 +66,14 @@ RULES = (
     # SNMPv3 privacy password with the default algorithm left out
     RegexRule(re.compile(r'\bsnmp-server user .* priv (?!(?:aes(?:-?(?:128|192|256))?|3?des|des56)\s+\S)(\S+)'),
               category='word'),
+    RegexRule(re.compile(r'^\s*enable (?:password|secret) level \d+ (?:\d )?("[^"]*"|\S+)'), category='word'),
+    RegexRule(re.compile(r'\bpsk set-key (?:ascii|hex) (?:\d )?("[^"]*"|\S+)'), category='word'),       # Catalyst 9800
+    RegexRule(re.compile(r'^\s*ip(?:v6)? nhrp authentication (\S+)\s*$'), category='word'),             # DMVPN
+    RegexRule(re.compile(r'^\s*(?:area|domain)-password (?:(?:clear|md5) )?(\S+)'), category='word'),   # IS-IS
+    RegexRule(re.compile(r'^\s*(?:area|domain)-authentication-mode (?:md5|simple) (?:(?:cipher|plain|simple) )?(\S+)'),
+              category='word'),                                                                         # Comware IS-IS
+    RegexRule(re.compile(r'^\s*key (?:authentication|accounting|authorization) (?:(?:cipher|simple) )?'
+                         r'(?!(?:is|not|failed|failure|succeeded|required|enabled|disabled|mismatch)\b)(\S+)\s*$'), category='word'),
     RegexRule(re.compile(r'\bsap pmk (\S+)'), category='word'),                           # CTS manual mode
     RegexRule(re.compile(r'\bkey config-key (?:ascii|password-encrypt) (?:\d )?(\S+)'), category='word'),
     RegexRule(re.compile(r'\bcrypto (?:ca|pki) (?:import|export) \S+ pkcs12 \S+ (?:password )?(\S+)'), category='word'),

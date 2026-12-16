@@ -67,6 +67,14 @@ def _matches(rule, words, cmd):
     return words[:len(r)] == r
 
 
+def _denied(rule, words, cmd):
+    """A deny phrase holds for its abbreviations too: the device takes `show tech` for `show tech-support`."""
+    if isinstance(rule, re.Pattern):
+        return bool(rule.fullmatch(cmd))
+    r = rule.lower().split()
+    return len(words) >= len(r) and all(a.startswith(w) or w.startswith(a) for a, w in zip(r, words))
+
+
 def reason(cmd, commands, extra=()):
     """Why this command must not be sent, or None."""
     if not cmd.isprintable():
@@ -93,7 +101,7 @@ def reason(cmd, commands, extra=()):
         return 'it is empty'
     if any(_matches(p, words, head) for p in extra):
         return None
-    if commands and any(_matches(r, words, head) for r in commands.deny):
+    if commands and any(_denied(r, words, head) for r in commands.deny):
         return 'it is an exception: it writes a file or loads the device'
     if commands and any(_matches(r, words, head) for r in commands.allow):
         return None

@@ -45,6 +45,18 @@ for what was seen in use.
 
 ## Closed
 
+- `guard` — review of 2026-12-16: credential files were reachable by a wildcard or a recursive command
+  above them, `HOME=` swapped the inventory, the live code and the hooks' settings were writable, and
+  `do ssh`, `bash -lc`, `sudo -u x ssh` and `snmpwalk` reached a device (`test_guard_files`).
+- `cli` — `mask` without `--vendor` used only the generic rules, and UTF-16 input passed unmasked with
+  exit 0 (`test_cli`).
+- `ssh` — the user's `ControlMaster`/`ForwardAgent` applied, and a ProxyJump's password prompt got the
+  device's password (`test_ssh_parity`).
+- `readonly` — `show tech` passed where `show tech-support` is denied; FortiOS sniffer levels with
+  packet contents were listed (`test_readonly`).
+- packs — wrapped RouterOS lines and dotted parameters, FortiOS IKEv1 SA keys, webhooks, HTTP headers
+  and the config error log, `enable password level`, 9800 `psk set-key`, NHRP, IS-IS, AOS-S
+  `encrypted-key`, Comware `key authentication simple`; hex dumps with a text column (`test_corpus`).
 - `generic`/`outnet` — a local path of 60+ characters without spaces
   (`C:/Users/<u>/AppData/Local/Temp/claude/s/<digits>/scratchpad/s7/x_static.out`) printed as
   `C:<masked:b64>_static.out`. A run of four or more `/` segments of at most three words each is

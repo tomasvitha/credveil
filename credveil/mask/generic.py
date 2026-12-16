@@ -8,6 +8,7 @@ NET   text of unknown origin (any tool output, source code and documentation inc
 import base64
 import functools
 import hashlib
+import json
 import re
 import urllib.parse
 from dataclasses import dataclass
@@ -48,6 +49,12 @@ HEXMORE_RE = re.compile(r'^\s*(?:0x[0-9a-fA-F]+:?\s+)?(?:[0-9A-Fa-f]{2,8}\s+)*[0
 HEXLINE_RE = re.compile(r'^\s*(?:0x[0-9a-fA-F]+:?\s+)?(?:(?:[0-9A-Fa-f]{2}\s+){3,}[0-9A-Fa-f]{2}'
                         r'|(?:[0-9A-Fa-f]{4}\s+){3,}[0-9A-Fa-f]{4}|(?:[0-9A-Fa-f]{8}\s+){3,}[0-9A-Fa-f]{8})\s*$')
 
+# A dump with its text beside it (sniffer, tcpdump -X, xxd, hexdump -C): the offset is required, for the first
+# line four groups too. The text column is the payload in clear, so the whole line goes.
+_HEXTEXT = (r'^\s*(?:0x[0-9A-Fa-f]{2,8}:?|[0-9A-Fa-f]{8}(?::|(?=\s.*\|\s*$)))\s+(?:(?:[0-9A-Fa-f]{4}|[0-9A-Fa-f]{2})\s+){%d,}'
+            r'(?:[0-9A-Fa-f]{4}|[0-9A-Fa-f]{2})?(?:\s.*)?$')
+HEXTEXT_RE, HEXTEXTMORE_RE = re.compile(_HEXTEXT % 4), re.compile(_HEXTEXT % 1)
+
 LONGHEX_RE = re.compile(r'(?<![0-9A-Za-z])[0-9A-Fa-f]{32,}(?![0-9A-Za-z])')
 B64_RE = re.compile(r'(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])')
 # Base64url: `-`/`_` are outside the standard alphabet. Long hyphenated names share its shape, so
@@ -67,7 +74,11 @@ JSON_BASE_KEYS = frozenset({
 JSON_SECRET_SUFFIXES = ('-password', '_password', '-passwd', '-pwd', '-secret', '_secret',
                         '-token', '_token', '-psk', '_psk', '-private-key', '_private_key',
                         'secret-access-key', 'secret_access_key', 'secretaccesskey')
-JSON_PAIR_RE = re.compile(r'("([A-Za-z0-9_.-]+)"\s*:\s*)"((?:[^"\\]|\\.)*)"')
+JSON_PAIR_RE = re.compile(r'("([A-Za-z0-9_.-]+)"\s*:\s*)(?:"((?:[^"\\]|\\.)*)"|(\d{4,})(?![\d.]))')
+
+
+# Only these hold a number that is a secret; `max_token` or a key id is a count or a name.
+NUMERIC_SECRET_RE = re.compile(r'pass|pwd|psk|secret', re.I)
 
 
 def json_key_is_secret(key, extra=frozenset()):
@@ -178,6 +189,11 @@ _FAMILIES = (
     # AWS ids are base32; a name in capitals usually has a 0, 1, 8 or 9, or no digit at all
     ('aws-key-id', ('AKIA', 'ASIA'), r'\b(?:AKIA|ASIA)(?=[A-Z]*[2-7])[A-Z2-7]{16}\b'),
     ('api-key', ('sk-',), r'(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}'),
+    # an incoming-webhook address is its own credential: whoever has it can post; the host stays
+    ('webhook', ('hooks.slack.com/',), r'(?P<keep9>hooks\.slack\.com/[a-z]+/)[A-Za-z0-9/_-]{20,}'),
+    ('webhook', ('.webhook.office.com/',), r'(?P<keep10>\.webhook\.office\.com/webhookb2/)[A-Za-z0-9@/_-]{20,}'),
+    ('webhook', ('/api/webhooks/',), r'(?P<keep11>\bdiscord(?:app)?\.com/api/webhooks/)\d+/[A-Za-z0-9_-]{20,}'),
+    ('webhook', ('sig=',), r'(?P<keep12>[?&;]sig=)[A-Za-z0-9%_-]{30,}'),         # Power Automate, Azure SAS
     # The scheme stays: it says what the system stores and is not the secret.
     ('hash', ('argon2', 'scrypt'),
      r'(?<![A-Za-z0-9])(?P<keep1>\$?(?:argon2(?:id|i|d)|scrypt)\$)(?:v=\d+\$)?'
@@ -219,9 +235,9 @@ def _pem_escaped(m):
 # the shape and NET wants enough structure to rule out prose and code (`ENC algorithm`, `$1$2`).
 _SPECIFIC = (
     # a PEM block on one line, its newlines JSON-escaped or gone; the net leaves public material
-    _r('pem', r'-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----', lambda m: pem_marker(m.group(1), m.group(0)),
+    _r('pem', r'-----BEGIN ([A-Z0-9 ]+)-----(?:(?!-----BEGIN ).)*?-----END \1-----', lambda m: pem_marker(m.group(1), m.group(0)),
        tiers=(FULL,), hints=('-----BEGIN',)),
-    _r('pem', r'-----BEGIN ([A-Z0-9 ]*PRIVATE KEY[A-Z ]*)-----.*?-----END \1-----', _pem_escaped,
+    _r('pem', r'-----BEGIN ([A-Z0-9 ]*PRIVATE KEY[A-Z ]*)-----(?:(?!-----BEGIN ).)*?-----END \1-----', _pem_escaped,
        tiers=(NET,), hints=('-----BEGIN',)),
     # the same, cut off before its END
     _r('pem', r'-----BEGIN ([A-Z0-9 ]*PRIVATE KEY[A-Z ]*)-----'
@@ -239,6 +255,8 @@ _SPECIFIC = (
     _r('hex', r'\b0x[0-9A-Fa-f]{16,}\b', tiers=(FULL,), hints=('0x',)),          # NX-OS SNMPv3 localized keys
     _r('session-key', r'\b((?:key|Key|KEY)=\d+\s+)[0-9A-Fa-f]{8,}', lambda m: m.group(1) + MASK,
        hints=('ey=', 'EY=')),                                                    # FortiOS tunnel list
+    _r('session-key', r'\b(key:\s+)[0-9a-f]{16}(?:-[0-9a-f]{1,16})+', lambda m: m.group(1) + MASK,
+       hints=('key:',)),                                                         # FortiOS IKEv1 SA
     Rule('header', AUTH_HEADER_RE, lambda m: m.group(1) + MASK, tiers=(FULL,)),
 ) + tuple(_family(*f) for f in _FAMILIES) + (
     Rule('url-userinfo', URL_USERINFO_RE, lambda m: m.group(1) + '<masked:url-password>@', tiers=(FULL,),
@@ -261,7 +279,8 @@ def rules(tier, json_keys=frozenset()):
     """(specific rules, backstops, hint pattern) of one tier; json_keys are the pack's own secret
     key names. A line the hint pattern does not find needs only the rules without hints."""
     def pair(m):
-        secret = json_key_is_secret(m.group(2), json_keys) and m.group(3) and MASK not in m.group(3)
+        value = m.group(3) or NUMERIC_SECRET_RE.search(m.group(2)) and m.group(4)
+        secret = json_key_is_secret(m.group(2), json_keys) and value and MASK not in value
         return m.group(1) + f'"{MASK}"' if secret else None
     # JSON-shaped `"key": "value"` in plain text (a JSON body printed by a CLI, a log line)
     specific = _SPECIFIC + (Rule('json', JSON_PAIR_RE, pair, tiers=(FULL,), hints=('"',)),)
@@ -275,6 +294,8 @@ def variants(secret, min_len):
     vs = {secret, urllib.parse.quote(secret, safe=''), urllib.parse.quote_plus(secret)}
     b = base64.b64encode(secret.encode()).decode()
     vs.update((b, b.rstrip('=')))
+    esc = json.dumps(secret, ensure_ascii=False)[1:-1]         # inside a JSON string or a quoted CLI value
+    vs.update((esc, esc.replace('/', '\\/'), json.dumps(secret)[1:-1]))
     return [v for v in vs if len(v) >= min_len]
 
 

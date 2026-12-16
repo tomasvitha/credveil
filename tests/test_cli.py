@@ -107,6 +107,47 @@ class CliE2E(unittest.TestCase):
         self.assertEqual((rc, out), (cli.EXIT_LEAK, ''))
         self.assertNotIn('INCOMPLETE', err)
 
+    IOS = ('Building configuration...\n\nCurrent configuration : 99 bytes\nhostname sw1\n'
+           'enable password 7 0822455D0A16\nsnmp-server community PlantedRO RO\n')
+
+    def raw(self, data):
+        path = os.path.join(self.tmp.name, 'raw.cfg')
+        with open(path, 'wb') as fh:
+            fh.write(data)
+        return path
+
+    def test_mask_without_a_vendor_reads_the_header(self):
+        rc, out, err = self.run_cli('mask', self.raw(self.IOS.encode()))
+        self.assertEqual(rc, 0)
+        self.assertNotIn('0822455D0A16', out)
+        self.assertNotIn('PlantedRO', out)
+        self.assertIn('recognised as cli', err)
+        self.assertIn('hostname sw1', out)
+        self.assertIn('--vendor', self.run_cli('mask', self.raw(b'hello\n'))[2])
+
+    def test_mask_utf16(self):
+        for data in (self.IOS.encode('utf-16'), b'\xfe\xff' + self.IOS.encode('utf-16-be'), b'\xef\xbb\xbf' + self.IOS.encode()):
+            rc, out, _ = self.run_cli('mask', '--vendor', 'ios', self.raw(data))
+            self.assertEqual(rc, 0)
+            self.assertIn('hostname sw1', out)
+            self.assertNotIn('0822455D0A16', out)
+        for cmd in ('mask', 'audit'):
+            rc, out, _ = self.run_cli(cmd, '--vendor', 'ios', self.raw(self.IOS.encode('utf-16-le')))
+            self.assertEqual((rc, out), (cli.EXIT_USAGE, ''))
+
+    def test_known_credential_escaped_in_json(self):
+        for pw in ('Fake"Pw-xyz', 'Fake\\Pw-xyz', 'Fake/Pw-xyz'):
+            with open(os.path.join(self.tmp.name, 'creds', 'fw.pw'), 'w') as fh:
+                fh.write(pw)
+            with connectors.use('https', SimpleNamespace(build_url=https.build_url, get=lambda *a: Result(json.dumps({'msg': 'x ' + pw}), '', 0))):
+                self.assertEqual(self.run_cli('get', 'api', '/api/v2/monitor/x')[:2], (cli.EXIT_LEAK, ''), pw)
+
+    def test_json_secret_that_is_no_string(self):
+        body = {'password': 12345678, 'secret': ['PlantedA'], 'key': 12, 'token': None, 'max_token': 4096}
+        with connectors.use('https', SimpleNamespace(build_url=https.build_url, get=lambda *a: Result(json.dumps(body), '', 0))):
+            out = json.loads(self.run_cli('get', 'api', '/api/v2/monitor/x')[1])
+        self.assertEqual(out, {'password': '<masked>', 'secret': ['<masked>'], 'key': 12, 'token': None, 'max_token': 4096})
+
     def test_list_names_the_credential_set_not_its_path(self):
         rc, out, _ = self.run_cli('list')
         line = next(line for line in out.splitlines() if line.startswith('fw '))

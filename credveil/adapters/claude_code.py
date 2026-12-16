@@ -5,7 +5,8 @@
     python -m credveil.adapters.claude_code prompt    UserPromptExpansion: the typed on/off switch
 
 They run in every session and the switch (credveil.switch) decides what they do. A session that
-never used credveil gets the home scope only: credential files unread, $CREDVEIL_HOME unwritten.
+never used credveil gets the home scope only: credential files unread, $CREDVEIL_HOME unwritten,
+the live checkout and credveil's entries in the settings unchanged.
 Its first use of credveil (the skill, typed or invoked, or a credveil command) turns it on:
 then also no direct device access, and the output net. Nothing turns the home scope off.
 
@@ -21,12 +22,15 @@ Any internal error fails open, except that a Bash-shaped output is withheld.
 """
 import json
 import os
+import re
 import sys
 
 from .. import config, policy, switch
 
 SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
+HOOK_ENV = ('CREDVEIL_HOME', 'HOME', 'USERPROFILE', 'PATH')
+SETTINGS_RE = re.compile(r'/\.claude/settings(?:\.local)?\.json$')
 EXIT_NOTE = '\necho "[credveil: exit code $?]"'     # INSTALL.md carries this exact text as an allow rule
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
@@ -37,13 +41,63 @@ def decide(data, rules, scope):
     tool = data.get('tool_name') or ''
     ti = data.get('tool_input') or {}
     if tool in SHELL:
-        return policy.check_shell(ti.get('command') or '', rules, scope)
+        return policy.check_shell(ti.get('command') or '', rules, scope, data.get('cwd') or '')
     if tool in READ:
         return policy.check_read(ti.get('file_path') or '', rules)
     if tool in SEARCH:
         return policy.check_search(ti.get('path') or data.get('cwd') or '', rules)
     if tool in WRITE:
-        return policy.check_write(ti.get('file_path') or ti.get('notebook_path') or '', rules)
+        path = ti.get('file_path') or ti.get('notebook_path') or ''
+        why = policy.check_write(path, rules)
+        if SETTINGS_RE.search(policy.norm(path)) and (not why or policy.norm(path) in rules.locked):
+            return check_settings(path, ti)
+        return why
+    return None
+
+
+def locked():
+    """What an agent must not change from the shell: the live checkout and the user settings."""
+    base = os.path.join(config.user_home(), '.claude')
+    return [p for p in (os.path.join(base, 'skills', 'credveil'), os.path.join(base, 'settings.json'),
+                        os.path.join(base, 'settings.local.json')) if os.path.lexists(p)]
+
+
+def _wiring(text):
+    """(credveil's hooks, every field of them; are hooks switched off; the environment that decides what
+    the hooks run and which inventory they read) of a settings file. None: not readable as JSON."""
+    try:
+        s = json.loads(text.lstrip('\ufeff'))
+        return ({(event, entry.get('matcher', ''), json.dumps(h, sort_keys=True))
+                 for event, entries in (s.get('hooks') or {}).items()
+                 for entry in entries for h in entry.get('hooks', []) if 'credveil' in h.get('command', '')},
+                bool(s.get('disableAllHooks')),
+                {k: v for k, v in (s.get('env') or {}).items() if k.upper() in HOOK_ENV})
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def check_settings(path, ti):
+    """An edit of a Claude Code settings file passes as long as credveil's hooks stay as they are."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            old = fh.read()
+    except OSError:
+        old = '{}'
+    new = old if ti.get('content') is None else ti['content']
+    for e in ti.get('edits') or [ti]:
+        if e.get('old_string'):
+            new = new.replace(e['old_string'], e.get('new_string') or '', -1 if e.get('replace_all') else 1)
+    before, after = _wiring(old), _wiring(new)
+    if before is None:                          # broken before: repairing it is fine, dropping credveil is not
+        return f'it removes credveil from {path}' if new.count('credveil') < old.count('credveil') else None
+    if after is None:
+        return f'{path} would no longer be valid JSON, which drops the hooks in it' if before[0] else None
+    if not before[0] <= after[0]:
+        return f'it removes or changes credveil hooks in {path}; the operator does that'
+    if after[1] and not before[1]:
+        return f'it switches all hooks off in {path}; the operator does that'
+    if after[2] != before[2]:
+        return f'it changes {" or ".join(HOOK_ENV)} for the hooks in {path}; the operator does that'
     return None
 
 
@@ -88,7 +142,7 @@ def pre():
     try:
         data = json.load(sys.stdin)
         scope = scope_of(data)
-        rules = policy.load()
+        rules = policy.load(locked=locked())
         why = decide(data, rules, scope) if rules else None
     except Exception:  # noqa: BLE001 - fail open: a broken guard must not block unrelated work
         return 0

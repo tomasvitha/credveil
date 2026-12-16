@@ -236,6 +236,11 @@ class OutNet(Base):
     def test_clean_output_untouched(self):
         self.assertIsNone(self.post('Bash', {'stdout': 'password = get_pw()\nok', 'stderr': ''}))
 
+    def test_utf16_read_as_bytes(self):
+        text = 'set psksecret ENC Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo\n'
+        new = self.post('Bash', {'stdout': '\0'.join(text), 'stderr': ''})
+        self.assertNotIn('Zm9v', new['stdout'].replace('\0', ''))
+
     def test_own_sources_skipped(self):
         fp = os.path.join(ROOT, 'tests', 'test_claude_code.py')
         resp = {'type': 'text', 'file': {'filePath': fp, 'content': 'ENC Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo'}}

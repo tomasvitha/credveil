@@ -47,13 +47,17 @@ class Masker:
             self._ppk = int(p.group(1))
             self.counts['ppk'] += 1
             return self._flush_hex() + [self._line(line, backstops)]
-        if self.tier == g.FULL and (g.HEXMORE_RE.match(line) if self._hexrun
-                                    else g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line)):
+        if self.tier == g.FULL and self._is_hex(line):
             if not self._hexrun:
                 self._hexlead = line[:len(line) - len(line.lstrip())]
             self._hexrun += 1
             return []
         return self._flush_hex() + [self._line(line, backstops)]
+
+    def _is_hex(self, line):
+        if self._hexrun:
+            return g.HEXMORE_RE.match(line) or g.HEXTEXTMORE_RE.match(line)
+        return g.HEXLINE_RE.match(line) and re.search(r'[A-Fa-f]', line) or g.HEXTEXT_RE.match(line)
 
     def _line(self, line, backstops):
         """The rules for one line that belongs to no block."""
@@ -141,15 +145,23 @@ def net_mask(text, known=(), counts=None):
     return out if m.counts else text
 
 
+def _secret_value(v, key):
+    """A value that may be a secret under a secret key; a short number there is an id or a length."""
+    if isinstance(v, list):
+        return any(_secret_value(x, key) for x in v)
+    return bool(v and (isinstance(v, str) or type(v) in (int, float) and len(str(v)) > 3
+                       and g.NUMERIC_SECRET_RE.search(key)))
+
+
 def mask_json(obj, masker):
     """A masked copy of a parsed JSON value: secret keys by name, every string by the rules."""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
             kl = str(k).lower()
-            if isinstance(v, str) and v and g.json_key_is_secret(kl, masker.pack.json_secret_keys):
+            if g.json_key_is_secret(kl, masker.pack.json_secret_keys) and _secret_value(v, kl):
                 masker.counts['json-key'] += 1
-                out[k] = g.MASK
+                out[k] = [g.MASK if _secret_value(x, kl) else mask_json(x, masker) for x in v] if isinstance(v, list) else g.MASK
             elif isinstance(v, str):
                 out[k] = masker.text(v, backstops=kl not in g.IDENTITY_KEYS)
             else:

@@ -33,7 +33,7 @@ register(Pack(
 
 `read_only=Commands(allow=…, deny=…, filters=…)` on the pack (`credveil/readonly.py`) says what a
 read-only device takes. `allow` holds phrases, or a compiled pattern that must match the whole
-command where arguments matter (`diagnose sniffer packet …` with a count). List a branch such as
+command where arguments matter (`diagnose sniffer packet …` with a count and a level that prints no payload). List a branch such as
 `show` whole only when nothing in it writes; otherwise list its commands. `filters` are the pipe
 targets that neither write, send nor run anything. Cases go into `tests/test_readonly.py`, the
 refused ones first. Systems that share masking and differ in commands get a pack each (`ios`,

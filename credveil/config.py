@@ -7,6 +7,11 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 
+try:
+    import pwd
+except ImportError:             # Windows
+    pwd = None
+
 CRED_KEYS = ('password_file', 'token_file', 'key_file')
 
 
@@ -14,8 +19,20 @@ class UsageError(Exception):
     """Bad inventory, alias or arguments (exit 92)."""
 
 
+def user_home():
+    """The account's own home directory. Not from $HOME where the system can say it: a command that
+    sets HOME would otherwise bring its own inventory, with any host and any password file."""
+    if pwd:
+        try:
+            return pwd.getpwuid(os.getuid()).pw_dir
+        except KeyError:            # a uid without an account (containers)
+            pass
+    return os.path.expanduser('~')
+
+
 def home():
-    return os.path.expanduser(os.environ.get('CREDVEIL_HOME') or '~/.config/credveil')
+    env = os.environ.get('CREDVEIL_HOME')
+    return os.path.expanduser(env) if env else os.path.join(user_home(), '.config', 'credveil')
 
 
 def _resolve(base, p):

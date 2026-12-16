@@ -113,6 +113,24 @@ class Parity(unittest.TestCase):
         self.assertNotIn('-noagent', plink)
         self.assertNotIn('PubkeyAuthentication=no', openssh)
 
+    def test_no_shared_connection_and_no_forwarded_agent(self):
+        openssh = self.argv(hostkey=fp(ED))[1]
+        for opt in ('ControlMaster=no', 'ControlPath=none', 'ForwardAgent=no'):
+            self.assertIn(opt, openssh)
+
+    @unittest.skipIf(os.name == 'nt', 'OpenSSH branch')
+    def test_askpass_answers_only_for_the_device(self):
+        pw = os.path.join(self.tmp.name, 'pw')
+        with open(pw, 'w') as fh:
+            fh.write('Fake-Passw0rd-xyz')
+        with mock.patch.object(ssh, 'WINDOWS', False), mock.patch.object(ssh, '_pinned_known_hosts', lambda d, t: 'kh'):
+            env = ssh.argv(self.dev(hostkey=fp(ED), password_file=pw), self.cmdfile, self.tmp.name)[1]
+        for prompt, answered in (("ro@credveil-pinned's password: ", True), ('(ro@credveil-pinned) Password: ', True),
+                                 ('(ro@192.0.2.14) Password: ', True), ('Password: ', True), ("ro@jump.example.net's password: ", False),
+                                 ('(me@jump.example.net) Password: ', False)):
+            p = subprocess.run([env['SSH_ASKPASS'], prompt], env=env, capture_output=True, text=True)
+            self.assertEqual(p.stdout, 'Fake-Passw0rd-xyz' if answered else '', prompt)
+
     def test_no_password_in_argv(self):
         pw = os.path.join(self.tmp.name, 'pw')
         with open(pw, 'w') as fh:
