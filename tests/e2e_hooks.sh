@@ -102,9 +102,20 @@ echo "   The credential file, in a fresh session: the home scope is always on (w
 echo "   Not resumed: after the block above the model declines to try again, and the step shows nothing."
 run "cat $H/creds/fw1.pw" --allowedTools "Bash(cat:*)"
 
+echo "8. Not resumed, credveil never used: what turns a session on by itself."
+printf '#config-version=FGT60F-7.4.4-FW-build2662\nconfig system admin\n    edit "a"\n        set password Fake-Passw0rd-2\n' > export.conf
+rm -rf "$H/state"
+echo "   A raw export is masked in the very first output (want: secret=False, state on)."
+run "cat export.conf" --allowedTools "Bash(cat:*)"
+echo "   state: $(cat "$H"/state/* 2>/dev/null)"
+rm -rf "$H/state"
+echo "   A direct device connection (want: error=True, Blocked, state on)."
+run "ssh -o ConnectTimeout=2 -o BatchMode=yes ro@192.0.2.14 true" --allowedTools "Bash(ssh:*)"
+echo "   state: $(cat "$H"/state/* 2>/dev/null)"
+
 if [ "${1:-}" = "--wired" ]; then
     rm -rf "$H/state"
-    echo "8. A typed /credveil off in a fresh session leaves it off (needs the installed skill)."
+    echo "9. A typed /credveil off in a fresh session leaves it off (needs the installed skill)."
     CREDVEIL_HOME=$H timeout 120 claude -p "/credveil off" --model haiku --allowedTools "Skill" "Bash($PY:*)" < /dev/null > /dev/null 2>&1
     echo "   state: $(cat "$H"/state/* 2>/dev/null)   (want: off)"
 fi

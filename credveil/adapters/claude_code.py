@@ -8,7 +8,10 @@ They run in every session and the switch (credveil.switch) decides what they do.
 never used credveil gets the home scope only: credential files unread, $CREDVEIL_HOME unwritten,
 the live checkout and credveil's entries in the settings unchanged.
 Its first use of credveil (the skill, typed or invoked, or a credveil command) turns it on:
-then also no direct device access, and the output net. Nothing turns the home scope off.
+then also no direct device access, and the output net. So do the two things credveil is there for,
+done without it: a direct connection to an inventory device (pre, which refuses it) and a raw
+config export in a tool's output (post, which masks that very output). A typed off beats both.
+Nothing turns the home scope off.
 
 pre: exit 2 with the reason on stderr blocks the call (Claude Code's contract).
 post: prints `hookSpecificOutput.updatedToolOutput`. The output of a Bash command that exits
@@ -31,6 +34,8 @@ SHELL, READ, SEARCH = ('Bash', 'PowerShell'), ('Read',), ('Grep',)
 WRITE = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 HOOK_ENV = ('CREDVEIL_HOME', 'HOME', 'USERPROFILE', 'PATH')
 SETTINGS_RE = re.compile(r'/\.claude/settings(?:\.local)?\.json$')
+EXPORT_LINES = 10       # an export names itself at its top; further down it is an example in a document
+EXPORT_HINT_RE = re.compile(r'config-version=|RouterOS|ArubaOS|onfiguration|, Release|Last commit|set version|\(.*EOS|!Command')
 EXIT_NOTE = '\necho "[credveil: exit code $?]"'     # INSTALL.md carries this exact text as an allow rule
 BLOCK_HINT = ('Device access goes through credveil (`credveil run|get <alias>`), which masks secrets '
               'and keeps credentials out of the session. Do not work around this; tell the user if '
@@ -108,17 +113,58 @@ def uses_credveil(data):
     return tool in SHELL and policy.runs_credveil(ti.get('command') or '')
 
 
+AUTO_ON = ('The credveil guard is now on for this session: device access goes through credveil, secrets in tool '
+           'output are masked, and every Bash call ends with its exit code as the last line. Tell the user; '
+           'only `/credveil off`, typed by them, turns it off.')
+
+
+def turn_on(sid):
+    """True where the session is on now. A state that cannot be written leaves it as it was: the user
+    could not turn it off either."""
+    try:
+        switch.put(sid, switch.ON)
+        return True
+    except (OSError, config.UsageError):
+        return False
+
+
 def scope_of(data):
     """'full' while the session is on, else 'home'. The first use of credveil turns it on."""
     sid = data.get('session_id')
     state = switch.get(sid) if sid else None
     if state is None and sid and uses_credveil(data):
-        try:
-            switch.put(sid, switch.ON)
-            state = switch.ON
-        except (OSError, config.UsageError):
-            pass
+        state = switch.ON if turn_on(sid) else None
     return 'full' if state == switch.ON else 'home'
+
+
+def opens_device(data, rules):
+    """Why this call is a direct device connection in a session that was never switched, or None.
+    It turns the session on."""
+    sid = data.get('session_id')
+    if not sid or data.get('tool_name') not in SHELL or switch.get(sid) is not None:
+        return None
+    why = decide(data, rules, 'full')
+    return f'{why}. {AUTO_ON}' if why and turn_on(sid) else None
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, (dict, list)):
+        for v in obj.values() if isinstance(obj, dict) else obj:
+            yield from _strings(v)
+
+
+def holds_export(resp):
+    """Does the output start like a raw config export? Runs on every call of every session, so the
+    packs are loaded only where one of their headers could be there."""
+    for s in _strings(resp):
+        head = '\n'.join(s[:4096].replace('\0', '').lstrip('\ufeff').splitlines()[:EXPORT_LINES])
+        if EXPORT_HINT_RE.search(head):
+            from .. import packs
+            if packs.is_export(head):
+                return True
+    return False
 
 
 def prompt():
@@ -144,6 +190,8 @@ def pre():
         scope = scope_of(data)
         rules = policy.load(locked=locked())
         why = decide(data, rules, scope) if rules else None
+        if rules and not why and scope == 'home':
+            why = opens_device(data, rules)
     except Exception:  # noqa: BLE001 - fail open: a broken guard must not block unrelated work
         return 0
     if why:
@@ -182,28 +230,31 @@ def post():
         data = json.load(sys.stdin)
     except Exception:  # noqa: BLE001
         return 0
-    if switch.get(data.get('session_id')) != switch.ON:
-        return 0
-    resp = data.get('tool_response')
-    if not isinstance(resp, (dict, list, str)):
+    sid, resp, note = data.get('session_id'), data.get('tool_response'), {}
+    state = switch.get(sid)
+    if state == switch.OFF or not sid or not isinstance(resp, (dict, list, str)):
         return 0
     try:
-        from ..mask import mask_any         # not needed by the other hooks, or while off
         if data.get('tool_name') in READ:
             fp = (data.get('tool_input') or {}).get('file_path') or ''
             if in_checkout(fp):
                 return 0                       # credveil's own sources and test fixtures
+        if state is None:
+            if not holds_export(resp) or not turn_on(sid):
+                return 0
+            note = {'additionalContext': f'This output is a raw device config export. {AUTO_ON}'}
+        from ..mask import mask_any         # not needed by the other hooks, or while off
         inv = config.load(required=False)
         known = inv.known_secrets() if inv else []
         new = _walk(resp, lambda s: mask_any(s, known))
-        if new == resp:
+        if new == resp and not note:
             return 0
     except Exception:  # noqa: BLE001 - withhold what we can recognise, else fail open
         if not (isinstance(resp, dict) and 'stdout' in resp):
             return 0
         new = dict(resp, stdout='[credveil output net failed; output withheld]', stderr='')
     print(json.dumps({'hookSpecificOutput': {'hookEventName': data.get('hook_event_name', 'PostToolUse'),
-                                             'updatedToolOutput': new}}))
+                                             'updatedToolOutput': new, **note}}))
     return 0
 
 

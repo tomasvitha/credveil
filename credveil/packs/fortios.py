@@ -139,6 +139,7 @@ register(Pack(
     line_masker=Lines,
     json_secret_keys=SECRET_KEYS,
     fingerprints=fingerprints(r'^#config-version=F', r'^config system global\s*$'),
+    headers=fingerprints(r'^#config-version=F'),        # the section alone is in every how-to
     wrap_commands=wrap,
     unpage=unpage,
     read_only=READ_ONLY,

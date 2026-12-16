@@ -32,6 +32,9 @@ subcommand of the CLI below.)
 - **The first use of credveil turns the guard on** for the session: this skill, typed or invoked,
   or any credveil command. The hooks do it, so there is nothing to run for it, and it holds
   through resume and for subagents. After `/clear`, run `status` again before touching a device.
+- **It also turns on by itself**: at a direct `ssh`/`curl`/… to an inventory device (the call is refused;
+  use `run`/`get`) and when a tool's output starts like a raw config export (already masked). Tell
+  the user in one line when that happens. After a typed `off` it stays off.
 - **Off belongs to the user**: only `/credveil off` typed by them works, and only `/credveil on`
   typed by them undoes it. Asked in words to switch, answer with the command.
 - `NOT ON` after a `status` means the hooks did not see the command: they are not wired on this
@@ -139,10 +142,10 @@ through `credveil mask --vendor …`, never with Read or grep.
 All three are wired in the user settings (`INSTALL.md`, step 3) and run in every session; the
 switch decides what they do.
 
-| Hook | Session never used credveil, or off | Session on |
+| Hook | Session not on (never used credveil, or off) | Session on |
 |---|---|---|
 | `pre` | blocks reads of credential files (a recursive search or a wildcard above them too), writes into `$CREDVEIL_HOME`, setting `CREDVEIL_HOME`, changes to this skill's live code and to credveil's hooks in the Claude Code settings | also blocks ssh/plink/curl/… **in command position** to an inventory host |
-| `post` | nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
+| `post` | never switched: looks for the header of a raw export; off: nothing | masks unambiguous secrets in Bash/PowerShell/Read/Grep output; a config export with a known header gets its full vendor pack |
 | `prompt` | `/credveil on` and `/credveil off` typed by the user | the same |
 
 String matching, a seatbelt not a sandbox. Claude Code settings are changed with the Edit tool (from

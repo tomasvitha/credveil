@@ -29,6 +29,7 @@ class Pack:
     line_masker: Callable[[], object]   # factory: object with .line(line, counts) -> str, state per stream
     json_secret_keys: frozenset = frozenset()
     fingerprints: tuple = ()            # compiled regexes that identify this system's raw text
+    headers: tuple = ()                 # the stricter ones that open a whole export; empty: fingerprints
     wrap_commands: Optional[Callable] = None  # (cmds, context: dict) -> cmds
     unpage: Optional[Callable] = None   # (cmd) -> cmd that the device prints without a pager
     api: Optional[ApiProfile] = None
@@ -74,6 +75,12 @@ def detect(text):
         if any(rx.search(head) for rx in p.fingerprints):
             return p
     return None
+
+
+def is_export(head):
+    """Do these first lines of a text open a raw config export? Stricter than detect(): the answer
+    turns a session's guard on."""
+    return any(rx.search(head) for p in all_packs() for rx in p.headers or p.fingerprints)
 
 
 def fingerprints(*patterns):

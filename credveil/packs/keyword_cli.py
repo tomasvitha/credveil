@@ -109,15 +109,16 @@ class Lines:
         return WORDS.mask(line, counts)
 
 
+HEADERS = (r'^Current configuration : \d+ bytes', r'^! Last configuration change', r'^!Version ArubaOS-CX',
+           r'^; \w+ Configuration Editor', r'^ ?version \d+\.\d+\.\d+, Release', r'^## Last commit:',
+           r'^! device: \S+ \(.*EOS')
 register(Pack(
     name='cli',
     aliases=('aos-s', 'procurve', 'comware', 'arista', 'eos', 'junos', 'juniper'),
     line_masker=Lines,
-    fingerprints=fingerprints(
-        r'^Building configuration\.\.\.', r'^Current configuration : \d+ bytes',
-        r'^! Last configuration change', r'^!Version ArubaOS-CX',
-        r'^; \w+ Configuration Editor', r'^ ?version \d+\.\d+\.\d+, Release', r'^## Last commit:',
-        r'^set version \S+', r'^! device: \S+ \(.*EOS'),
+    fingerprints=fingerprints(*HEADERS, r'^Building configuration\.\.\.', r'^set version \S+'),
+    # build tools say `Building configuration...` and `set version 1.2` too
+    headers=fingerprints(*HEADERS, r'^Building configuration\.\.\.\s*\n\s*(?:\n\s*)?(?:Current configuration|!)', r'^set version \S+\nset \S'),
 ))
 # Not `redirect`, `tee`, `append`, `format`: they write or load a file.
 IOS_READ_ONLY = Commands(

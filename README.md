@@ -39,6 +39,8 @@ fixed the same way: a test case first, then the rule.
   - From a session's first use of credveil: direct `ssh`/`curl` to inventory devices is blocked,
     and an output net masks secrets in the output of other tools (`cat`, `grep`, Read). Both hold
     through resume and for subagents.
+  - The same turns on by itself when the agent connects to an inventory device directly (that call is
+    refused) or a raw config export shows up in a tool's output (that output is already masked).
   - `/credveil off` and `/credveil on` switch the session; only the user can type it off.
 
   These hooks use string matching, not a sandbox: they protect against an agent's mistakes and
@@ -132,6 +134,7 @@ Friction and misses seen in use are queued in [docs/false-positives.md](docs/fal
 | While a session is on, every Bash call exits 0: the exit code is the last output line, a background task reports success, and a `PostToolUseFailure` hook of your own does not fire for Bash. | The price of the previous workaround. | `/credveil off` restores exit codes, together with the rest of the session guard. |
 | A settings file is recognised only as `.claude/settings.json` or `settings.local.json`, the live code only at `~/.claude/skills/credveil` (and where that link leads). From the shell any write to the user settings is refused, harmless ones included. | Other places cannot be told from any other file; what a shell command would write cannot be read off it. | Change settings with the Edit tool: it passes while credveil's hooks stay as they are. |
 | Tools outside Bash, PowerShell, Read and Grep are not masked: MCP terminals, Monitor, web fetches. The output of a background task read later is not verified. | Their output shapes differ per tool and none has been tested. | Device access through such a tool is not blocked either; use `credveil`. |
+| A raw export turns a session on only by its header, in the first ten lines of the output. An export without one, an excerpt, a `grep` hit, or a first command that fails passes unmasked in a session that is not on. | Config lines further down are usually an example in a document, and turning on changes how Bash answers. Claude Code lets no hook rewrite a failed call. | `/credveil on` before working with excerpts; `credveil mask --vendor …`. |
 | A session's first use is not noticed when credveil runs through a shell function, a command line kept in a variable, or a heredoc fed to `sh`. The session then keeps only the always-on guard. | Reading what a command runs has to stop somewhere; guessing wider turned sessions on that only named the script. | Invoking the skill or typing `/credveil on` always works. |
 | The hook behaviour is verified on Claude Code 2.1.322, on Linux. Parts of it are not in its documentation: a hook changing a command without deciding its permission, and the permission check of the appended `echo`. | There is no other way to reach the output of a failed call. | If a release changes it, Bash calls of an on-session prompt or are refused; nothing leaks silently. `/credveil off` is the way out. |
 | The hooks have not been run in a live session on Windows; only the unit tests and the onboarding run there in CI. | No Windows machine in the development loop. | INSTALL.md step 3 has the check to run. |
