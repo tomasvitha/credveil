@@ -3,7 +3,7 @@
 Two scopes:
   home  always on: credential files stay unread, $CREDVEIL_HOME stays unwritten and cannot be
         swapped for another inventory, and what the adapter locks (the live code, the settings
-        that wire the hooks) stays unchanged. No inventory yet: nothing to protect, setup is free.
+        that wire the hooks) stays unchanged. No inventory yet: only those locks hold, setup is free.
   full  while the skill is active, also: no direct ssh/plink/curl/… to an inventory device.
 
 A seatbelt against an agent's mistake or a prompt injection, not a sandbox: a determined
@@ -46,7 +46,7 @@ SEGMENT_SPLIT_RE = re.compile(r'\|\||&&|(?<![&>])&(?![&>])|[|;\n`]|\$\(|\(|\)|\{
 
 @dataclass
 class Rules:
-    home: str
+    home: str           # '' before there is an inventory
     protect: list       # normalized credential paths (files and creds/)
     hosts: list
     locked: list = field(default_factory=list)      # normalized paths that stay unwritten
@@ -54,10 +54,11 @@ class Rules:
 
 def load(base=None, locked=()):
     inv = config.load(base, required=False)
+    locked = list(dict.fromkeys(q for p in locked for q in (_literal(p), norm(p))))
     if inv is None:
-        return None
+        return Rules(home='', protect=[], hosts=[], locked=locked) if locked else None
     return Rules(home=norm(inv.home), protect=[norm(p) for p in inv.credential_files()], hosts=inv.hosts(),
-                 locked=list(dict.fromkeys(q for p in locked for q in (_literal(p), norm(p)))))
+                 locked=locked)
 
 
 def norm(p):
@@ -100,7 +101,7 @@ def check_search(path, rules):
 
 def check_write(path, rules):
     p = norm(path)
-    if _within(p, rules.home):
+    if rules.home and _within(p, rules.home):
         return f'{path} is inside the credveil configuration ({rules.home}); the operator edits it'
     if any(_within(p, q) for q in rules.locked):
         return _locked_reason(path)
@@ -136,9 +137,9 @@ def check_shell(cmd, rules, scope='full', cwd=''):
             if f in c:
                 return f'it references the protected credential path {f!r}'
     code = _code(cmd)
-    if _sets_home(code):
+    if rules.home and _sets_home(code):
         return 'it sets CREDVEIL_HOME, which would point credveil at another inventory'
-    if _writes_home(code, rules.home):
+    if rules.home and _writes_home(code, rules.home):
         return f'it writes into the credveil configuration ({rules.home}); the operator edits it'
     why = _check_files(code, rules, cwd)
     if why:
@@ -499,10 +500,10 @@ def _check_files(code, rules, cwd):
         if word == 'git':
             changed.append(_git_writes(args, here, rules))
         for p in changed:
-            rels = [(q, _relation(p, q)) for q in [rules.home] + rules.locked]
+            rels = [(q, _relation(p, q)) for q in [rules.home] * bool(rules.home) + rules.locked]
             # a directory above is at risk only where it is removed or moved as a whole
             hit = next((q for q, r in rels if r == 'in' or r == 'above' and word in ('rm', 'mv', 'remove-item', 'move-item')), None)
-            if hit == rules.home:
+            if hit and hit == rules.home:
                 return f'it writes into the credveil configuration ({rules.home}); the operator edits it'
             if hit:
                 return _locked_reason(hit)

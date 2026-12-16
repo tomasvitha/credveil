@@ -108,7 +108,7 @@ class Guard(Base):
             self.assertEqual(self.bash(cmd, scope='home'), 2, cmd)
         for tool, key in (('Edit', 'file_path'), ('Write', 'file_path'), ('MultiEdit', 'file_path')):
             self.assertEqual(self.pre(tool, {key: os.path.join(self.home, 'inventory.toml')}, 'home'), 2, tool)
-        self.assertEqual(self.pre('Write', {'file_path': os.path.join(ROOT, 'x.txt')}, 'home'), 0)
+        self.assertEqual(self.pre('Write', {'file_path': os.path.join(tempfile.gettempdir(), 'x.txt')}, 'home'), 0)
 
     def test_home_scope_ignores_prose(self):
         for cmd in [f'git commit -m "moved inventory to {self.home}; CREDVEIL_HOME=/x documented"',

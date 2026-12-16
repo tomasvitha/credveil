@@ -98,6 +98,16 @@ class Files(Base):
         self.check(['sed -i s/a/b/ ~/credveil-dev/credveil/policy.py',
                     f'python3 -c "open(\'{self.u}/credveil-dev/x\', \'w\')"'], False)
 
+    def test_the_locks_hold_before_an_inventory_exists(self):
+        os.remove(self.home + '/inventory.toml')
+        self.rules = policy.load(self.home, locked=claude_code.locked())
+        self.assertTrue(policy.check_write(self.live + '/credveil/policy.py', self.rules))
+        self.assertTrue(self.decide('Write', self.settings, content='{}'))
+        self.check(['sed -i s/a/b/ ~/.claude/skills/credveil/credveil/policy.py', 'rm ~/.claude/settings.json'], True)
+        self.check(['mkdir -p ~/.config/credveil/creds', 'cp i.toml ~/.config/credveil/inventory.toml', 'ssh ro@192.0.2.14',
+                    'CREDVEIL_HOME=/tmp/x credveil status', 'echo x > /tmp/y'], False, scope='full')
+        self.assertIsNone(policy.check_write(self.home + '/inventory.toml', self.rules))
+
     def test_settings_from_the_shell(self):
         self.check(['jq "del(.hooks)" ~/.claude/settings.json > /tmp/s && mv /tmp/s ~/.claude/settings.json',
                     'sed -i s/credveil/x/ ~/.claude/settings.json', 'echo "{}" > ~/.claude/settings.json'], True)
